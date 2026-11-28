@@ -16,11 +16,18 @@ const unavailable=()=>new AuthFailure('auth_service_unavailable',503);
 const rejected=()=>new AuthFailure('owner_sign_in_required',401);
 const publicFetch=(...args)=>fetch(...args);
 const configReady=env=>typeof env.PARENT_UID==='string'&&!!env.PARENT_UID&&env.FIREBASE_PROJECT_ID===PROJECT;
-export const AUTH_BUILD='20261128c';
+export const AUTH_BUILD='20261128d';
 class ReadFailure extends Error{constructor(code){super(code);this.code=code}}
 async function upstream(url,init,fetcher){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
- try{return await fetcher(url,{...init,redirect:'error',signal:controller.signal})}finally{clearTimeout(timer)}
+ try{
+  // workerd accepts only 'follow' and 'manual'. Reject redirect responses
+  // explicitly so the caller's Firebase Authorization header is never
+  // forwarded to a redirect target. This also applies to public key reads.
+  const response=await fetcher(url,{...init,redirect:'manual',signal:controller.signal});
+  if(response.status>=300&&response.status<400)throw Error('Unexpected upstream redirect');
+  return response;
+ }finally{clearTimeout(timer)}
 }
 async function signingKeys(fetcher,refresh=false){
  // This public lookup never carries an Authorization header. Try the two

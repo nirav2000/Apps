@@ -161,3 +161,23 @@ test('public key metadata path falls back only to the second documented Google e
  assert.equal((await handler(request(signed),env)).status,200);
  assert.equal(keyUrls.length,2);assert.match(keyUrls[0],/www\.googleapis\.com\/service_accounts\/v1\/metadata\/jwk\//);assert.match(keyUrls[1],/www\.googleapis\.com\/service_accounts\/v1\/jwk\//);assert.equal(reads,3);
 });
+
+test('Cloudflare-compatible fetch rejects redirects without forwarding credentials',async()=>{
+ const signed=await token();const seen=[];
+ const handler=createHandler({now:()=>now,fetcher:async(url,init)=>{
+  assert.equal(init.redirect,'manual');seen.push(url);
+  if(url.includes('/jwk/'))return Response.json({keys:[jwk]});
+  assert.equal(init.headers.Authorization,'Bearer '+signed);
+  return new Response(null,{status:302,headers:{Location:'https://example.invalid/never-follow'}});
+ }});
+ const r=await handler(request(signed),env);
+ assert.equal(r.status,503);assert.equal((await r.json()).error,'read_unavailable');
+ assert.ok(seen.length>=2);assert.ok(seen.every(x=>!x.includes('example.invalid')));
+ let keyCalls=0;
+ const keyRedirect=createHandler({now:()=>now,fetcher:async(url,init)=>{
+  assert.equal(init.redirect,'manual');assert.equal(init.headers.Authorization,undefined);assert.match(url,/\/jwk\//);keyCalls++;
+  return new Response(null,{status:302,headers:{Location:'https://example.invalid/never-follow'}});
+ }});
+ const rejected=await keyRedirect(request(signed),env);
+ assert.equal(rejected.status,503);assert.equal((await rejected.json()).error,'auth_service_unavailable');assert.equal(keyCalls,2);
+});
