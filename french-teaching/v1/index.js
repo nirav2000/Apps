@@ -70,7 +70,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   const el=()=>target;
   let syncTimer=0,destroyed=false,syncTask=null,pendingAgain=false,wordDialog=null,wordDialogOrigin=null;
   let selectedWord=null,wordToolbar=null,wordPress=null,suppressedWordClick=null;
-  let answerStore=null,answerCloud=null,historyFilter='all',historyLimit=50;
+  let answerStore=null,answerCloud=null,historyFilter={},historyLimit=50;
   const historyRows=()=>visibleHistory(answerStore?.getEntries()||[],state.store?.getEntries()||[]);
   let typingSamples=new WeakMap(),pendingTyping=[],revision=null,session=null;
   const audits=()=>answerStore?.getEntries()||[];
@@ -496,7 +496,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     state.soundLastResult=null;state.soundQueue=[];state.soundQuestion=0;
     state.store=createEvidenceStore({appId:APP_ID,learnerId:profile,accountId:ownerUid});
     guidedUI.reset();assessmentUI.reset();
-    answerStore=createAnswerHistory({accountId:ownerUid,learnerId:profile});historyFilter='all';historyLimit=50;
+    answerStore=createAnswerHistory({accountId:ownerUid,learnerId:profile});historyFilter={};historyLimit=50;
     answerCloud=createFirestoreEvidenceCloud({store:answerStore,db,auth,firestore,ownerUid,learnerId:profile,appId:ANSWER_APP});
     if(journeyTimer){clearTimeout(journeyTimer);journeyTimer=0;}
     journeyRecorder=null;journeyCloud=null;
@@ -1162,7 +1162,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     const rest=breakForCourse();
     if(rest){
       const control=e.target.closest('[data-page],[data-eact],[data-gact],[data-act]');
-      const safe=control&&(SAFE_BREAK_PAGES.has(control.dataset.page)||['sync','export','export-answers','export-journey','more-answers','practice-alerts','revision-import','link-google','sign-out','reset-password','preview-french-voice'].includes(control.dataset.act)||control.dataset.eact?.startsWith('range-')||control.dataset.eact==='leave'||control.dataset.gact==='pause');
+      const safe=control&&(SAFE_BREAK_PAGES.has(control.dataset.page)||['sync','export','export-answers','export-journey','more-answers','clear-history-filters','practice-alerts','revision-import','link-google','sign-out','reset-password','preview-french-voice'].includes(control.dataset.act)||control.dataset.eact?.startsWith('range-')||control.dataset.eact==='leave'||control.dataset.gact==='pause');
       const lastStep=finishingLesson(rest)&&(e.target.closest('[data-gword],[data-word],[data-choice-word]')||['next','finish-revealed','finish-model','speak','focus-word'].includes(control?.dataset.gact));
       if(!safe&&!lastStep&&e.target.closest('button,[data-word],[data-gword],[data-choice-word]')){e.preventDefault();showBreak(rest);return;}
     }
@@ -1388,6 +1388,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
       }
       case 'sync':await syncNow();if(state.page==='journey')await syncJourneyNow();if(state.page==='signals'&&!revision&&!wordDialog)render();break;
       case 'more-answers':historyLimit+=50;render();break;
+      case 'clear-history-filters':historyFilter={};historyLimit=50;render();el().querySelector('[data-history-filter]')?.focus({preventScroll:true});break;
       case 'export-answers':{
         const out=JSON.stringify({learner:state.profile,exportedAt:stamp(),answers:historyRows()},null,2);
         const url=URL.createObjectURL(new Blob([out],{type:'application/json'}));
@@ -1508,7 +1509,14 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     const descriptor=journeyControl(e.target);if(descriptor)logJourney('change',{control:descriptor});
     if(e.target.matches('[data-roadmap-setting]')&&state.page==='roadmap'){if(enforceBreak())return;const key=e.target.dataset.roadmapSetting;if(['track','minutes','seconds','module'].includes(key)){roadmap=roadmapSettings({...roadmap,[key]:e.target.value,...(key==='track'?{query:'',languageQuery:'',module:''}:key==='module'?{languageQuery:''}:{})});roadmapOpenUnit='';saveRoadmapSettings();render();}return;}
     if(e.target.matches('[data-track]')){changeTrack(e.target.value);return;}
-    if(e.target.matches('[data-history-filter]')){historyFilter=e.target.value;historyLimit=50;render();return;}
+    if(e.target.matches('[data-history-filter],[data-history-field]')){
+      const key=e.target.matches('[data-history-filter]')?'result':e.target.dataset.historyField;
+      if(['result','date','section','stage','fromTime','toTime'].includes(key)){
+        historyFilter={...historyFilter,[key]:e.target.value};historyLimit=50;render();
+        el().querySelector(key==='result'?'[data-history-filter]':'[data-history-field="'+key+'"]')?.focus({preventScroll:true});
+      }
+      return;
+    }
     if(e.target.matches('[data-french-voice]')){
       preferredVoice=e.target.value;
       try{localStorage.setItem(VOICE_KEY,preferredVoice);}catch{}

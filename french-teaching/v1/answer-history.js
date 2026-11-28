@@ -98,11 +98,43 @@ function markedHistory(value,changes){
  for(const change of changes){out+=h(src.slice(cursor,change.start))+differenceSegments(change.text,change.counterpart).map(p=>p.changed?'<mark class="ft-word-difference">'+h(p.text)+'</mark>':h(p.text)).join('');cursor=change.end;}
  return out+h(src.slice(cursor));
 }
+const pad=n=>String(n).padStart(2,'0');
+const historyFilters=value=>typeof value==='string'?{result:value}:value||{};
+function historyMetadata(row){
+  const [section,...stage]=text(row.activity).split(' · ').map(x=>x.trim());
+  const d=new Date(row.at),valid=row.at!=null&&Number.isFinite(d.getTime());
+  return {date:valid?d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()):'',time:valid?pad(d.getHours())+':'+pad(d.getMinutes()):'',section:section||'Earlier French activity',stage:stage.join(' · ')||'No stage recorded'};
+}
+export function filterAnswerHistory(rows,value='all'){
+  const f=historyFilters(value);
+  return rows.filter(row=>{
+    const m=historyMetadata(row),result=f.result||'all';
+    return (result==='all'||(result==='incorrect'?['incorrect','unknown'].includes(row.result):row.result===result))&&
+      (!f.date||m.date===f.date)&&(!f.section||m.section===f.section)&&(!f.stage||m.stage===f.stage)&&
+      (!f.fromTime||m.time&&m.time>=f.fromTime)&&(!f.toTime||m.time&&m.time<=f.toTime);
+  });
+}
+export function answerHistoryFilters(rows,value='all'){
+  const f=historyFilters(value),metadata=rows.map(historyMetadata);
+  const options=(key,all,format=x=>x)=>{
+    const values=[...new Set(metadata.map(m=>m[key]).filter(Boolean))];
+    if(f[key]&&!values.includes(f[key]))values.push(f[key]);
+    values.sort(key==='date'?(a,b)=>b.localeCompare(a):(a,b)=>a.localeCompare(b,'en-GB',{numeric:true}));
+    return '<option value="">'+all+'</option>'+values.map(x=>'<option value="'+h(x)+'"'+(x===f[key]?' selected':'')+'>'+h(format(x))+'</option>').join('');
+  };
+  const select=(key,label,all,format)=>'<label>'+label+'<select data-history-field="'+key+'">'+options(key,all,format)+'</select></label>';
+  const status=f.result||'all';
+  const active=status!=='all'||['date','section','stage','fromTime','toTime'].some(k=>f[k]);
+  return '<div class="ft-history-filters"><label>Show <select data-history-filter><option value="all"'+(status==='all'?' selected':'')+'>All attempts</option><option value="incorrect"'+(status==='incorrect'?' selected':'')+'>Incorrect / no answer</option><option value="correct"'+(status==='correct'?' selected':'')+'>Correct</option></select></label>'+
+    select('date','Date','All dates',x=>x.split('-').reverse().join('/'))+select('section','Lesson / section','All sections')+select('stage','Day / stage','All stages')+'</div>'+
+    '<details class="ft-history-time"'+(f.fromTime||f.toTime?' open':'')+'><summary>Time range (optional)</summary><div class="ft-history-filters"><label>From time <input type="time" data-history-field="fromTime" value="'+h(f.fromTime||'')+'"></label><label>To time <input type="time" data-history-field="toTime" value="'+h(f.toTime||'')+'"></label></div>'+(f.fromTime&&f.toTime&&f.fromTime>f.toTime?'<p class="ft-small">From time must be before or equal to To time.</p>':'')+'</details>'+
+    '<div class="ft-actions"><button type="button" data-act="export-answers" title="Export all answer records, regardless of filters">Export answer history</button><button type="button" data-act="sync">Sync</button><button type="button" data-act="clear-history-filters"'+(active?'':' disabled')+'>Clear filters</button></div>';
+}
 export function answerHistoryPage(rows,filter='all',limit=50){
-  const filtered=rows.filter(x=>filter==='all'||(filter==='incorrect'?['incorrect','unknown'].includes(x.result):x.result===filter));
+  const filtered=filterAnswerHistory(rows,filter);
   const labels={correct:'Correct',incorrect:'Marked incorrect',unknown:'No answer',revealed:'Revealed',model:'Spoken / unscored',withheld:'Check in progress'};
   return '<section class="ft-card ft-answer-history"><p class="ft-eyebrow">PRIVATE LEARNING RECORD</p><h2>Answer history</h2><p>See what was submitted, the expected answer and why the marker made its decision. Earlier scores may have no original text. A valid alternative can be rejected by exact-match marking.</p>'+
-    '<div class="ft-actions"><label>Show <select data-history-filter><option value="all"'+(filter==='all'?' selected':'')+'>All attempts</option><option value="incorrect"'+(filter==='incorrect'?' selected':'')+'>Incorrect / no answer</option><option value="correct"'+(filter==='correct'?' selected':'')+'>Correct</option></select></label><button type="button" data-act="export-answers">Export answer history</button><button type="button" data-act="sync">Sync</button></div>'+
+    answerHistoryFilters(rows,filter)+
     '<p class="ft-small">'+filtered.length+' matching records · newest first · stored separately for each learner</p>'+
     (filtered.length?filtered.slice(0,limit).map(x=>{
       const fr=x.targetLang==='fr'||!x.targetLang&&['guided-exact-v1','curriculum-v1','assessment-v1'].includes(x.marker);

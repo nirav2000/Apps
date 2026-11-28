@@ -679,3 +679,6 @@
 .ft-app .ft-mix-sentence button{justify-self:start}
 .ft-app .ft-unlock-discovery{font-weight:650;color:#315f4b}
 @media(max-width:760px){.ft-app .ft-mix-piles{grid-template-columns:repeat(2,minmax(0,1fr))}.ft-app .ft-mix-pile{padding:8px}.ft-app .ft-mix-pile button{font-size:13px}}
+
+/* Private answer history: wrap independent filters on small screens. */
+.ft-app .ft-history-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:10px;margin:16px 0 0}.ft-app .ft-history-filters label{min-width:0}.ft-app .ft-history-filters select,.ft-app .ft-history-filters input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}.ft-app .ft-history-time{padding:12px 0 0}.ft-app .ft-history-time .ft-history-filters{margin-top:10px}.ft-app .ft-answer-history>.ft-actions{margin-top:14px}

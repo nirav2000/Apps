@@ -80,7 +80,7 @@ test('one paired experimental observation is not evidence for promotion',()=>{
   assert.equal(stats.difference,0);assert.equal(medianDuration(ex),10000);
 });
 
-import {createAnswerHistory,exactAudit,visibleHistory} from '../french-teaching/v1/answer-history.js';
+import {createAnswerHistory,exactAudit,visibleHistory,filterAnswerHistory,answerHistoryFilters,answerHistoryPage} from '../french-teaching/v1/answer-history.js';
 test('answer audit captures exact text without changing score, isolates learners and reconstructs legacy scores',()=>{
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)};
  const store=createAnswerHistory({accountId:'parent',learnerId:'adult',storage});
@@ -127,4 +127,39 @@ test('targeted repair retains submitted French and canonical model on wrong and 
  assert.equal(audits.at(-1).expected,item.fr);
  assert.equal(lastSpoken,item.fr);assert.equal(focused,'[data-eact="daily"]');
  assert.equal(pendingRepairs(records,now).length,7);
+});
+
+test('answer history filters combine local date, section, stage, time and original marking without exposing withheld answers',()=>{
+ const at=(d,h,m)=>new Date(2026,10,d,h,m).getTime();
+ const rows=[
+  {id:'a',at:at(28,20,29),activity:'Recognise familiar words · Day 1',result:'incorrect'},
+  {id:'b',at:at(28,20,19),activity:'Recognise familiar words · Day 3',result:'correct'},
+  {id:'c',at:at(28,18,10),activity:'Sentence practice',result:'unknown'},
+  {id:'d',at:at(27,20,29),activity:'Recognise familiar words · Day 1',result:'correct'},
+  {id:'e',at:at(28,20,29),activity:'Recognise familiar words · Day 1',result:'withheld',expected:null},
+  {id:'f',at:at(27,9,2),activity:'<script>alert(1)</script> · Day 7+',result:'model'}
+ ];
+ const ids=f=>filterAnswerHistory(rows,f).map(x=>x.id);
+ assert.deepEqual(ids({date:'2026-11-28',section:'Recognise familiar words',stage:'Day 1',result:'incorrect'}),['a']);
+ assert.deepEqual(ids({date:'2026-11-28',fromTime:'20:19',toTime:'20:29'}),['a','b','e']);
+ assert.deepEqual(ids({stage:'No stage recorded'}),['c']);
+ assert.deepEqual(ids('incorrect'),['a','c']);
+ assert.deepEqual(ids({stage:'Day 1'}),['a','d','e']);
+ assert.deepEqual(ids({fromTime:'21:00',toTime:'20:00'}),[]);
+ assert.deepEqual(ids({}),['a','b','c','d','e','f']);
+ assert.equal(rows[4].result,'withheld');
+ const html=answerHistoryFilters(rows,{date:'2026-11-28',stage:'Day 1',result:'incorrect'});
+ assert.match(html,/value="2026-11-28" selected>28\/11\/2026/);
+ assert.match(html,/value="Day 1" selected/);
+ assert.match(html,/value="incorrect" selected/);
+ assert.match(html,/No stage recorded/);
+ assert.doesNotMatch(html,/<script>/);
+ assert.match(html,/&lt;script&gt;/);
+ assert.match(answerHistoryFilters([],{}),/clear-history-filters" disabled/);
+ assert.match(answerHistoryFilters([],{section:'A previously selected section'}),/selected>A previously selected section/);
+ const withheld=answerHistoryPage(rows,{stage:'Day 1'},1);
+ assert.match(withheld,/3 matching records/);
+ assert.match(withheld,/more-answers/);
+ assert.match(answerHistoryPage(rows,{stage:'Day 1'},50),/Hidden until check complete/);
+ assert.match(answerHistoryPage(rows,{stage:'nonexistent'}),/No matching answers yet/);
 });
