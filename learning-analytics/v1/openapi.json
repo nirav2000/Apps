@@ -1,0 +1,165 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Learning Analytics",
+    "version": "1.0.0",
+    "description": "Owner-authenticated read-only aggregate reports."
+  },
+  "servers": [
+    {
+      "url": "https://learning-analytics-api.nirav2000-github.workers.dev"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "analyticsHealth",
+        "responses": {
+          "200": {
+            "description": "Public service health; no learner data"
+          }
+        }
+      }
+    },
+    "/v1/session-comparison": {
+      "post": {
+        "operationId": "compareLearningSessions",
+        "security": [
+          {
+            "firebaseOwner": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "appId",
+                  "learnerId",
+                  "track",
+                  "baselineStart",
+                  "baselineEnd",
+                  "since",
+                  "until"
+                ],
+                "properties": {
+                  "appId": {
+                    "type": "string",
+                    "enum": [
+                      "next-french"
+                    ]
+                  },
+                  "learnerId": {
+                    "type": "string",
+                    "enum": [
+                      "adult",
+                      "sai"
+                    ]
+                  },
+                  "track": {
+                    "type": "string",
+                    "enum": [
+                      "unlocking",
+                      "michaela",
+                      "sai",
+                      "unlocking-archive"
+                    ]
+                  },
+                  "baselineStart": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "baselineEnd": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "since": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "until": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "session": {
+                    "type": "string",
+                    "enum": [
+                      "first",
+                      "latest"
+                    ],
+                    "default": "first"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Aggregate comparison; next is null if no qualifying session was recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "baseline": {
+                      "type": "object"
+                    },
+                    "next": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "eligibleSessions": {
+                      "type": "integer"
+                    },
+                    "limitations": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid time or scope"
+          },
+          "401": {
+            "description": "Existing owner sign-in required"
+          },
+          "403": {
+            "description": "Read denied"
+          },
+          "422": {
+            "description": "Safe scan limit exceeded"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Report unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "firebaseOwner": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Firebase ID token"
+      }
+    }
+  }
+}

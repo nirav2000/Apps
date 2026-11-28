@@ -1,0 +1,60 @@
+name: Test and deploy learning analytics API
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'learning-analytics/v1/**'
+      - 'wrangler-learning-analytics.jsonc'
+      - 'tests/learning-analytics.test.mjs'
+      - '.github/workflows/deploy-learning-analytics.yml'
+      - 'french-teaching/v1/unlocking-adaptive.js'
+      - 'french-teaching/v1/guided-lessons.js'
+      - 'french-teaching/v1/unlocking-builder.js'
+      - 'french-teaching/v1/unlocking-expansion.js'
+permissions:
+  contents: read
+concurrency:
+  group: learning-analytics-production
+  cancel-in-progress: false
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test authenticated read-only analytics using synthetic records
+        run: |
+          node --check learning-analytics/v1/worker.js
+          node --check learning-analytics/v1/report.js
+          node --check learning-analytics/v1/client.js
+          node --test tests/learning-analytics.test.mjs
+      - name: Deploy dedicated worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Existing Cloudflare deployment credentials are unavailable"
+            exit 1
+          fi
+          npm install --no-audit --no-fund
+          npx wrangler deploy -c wrangler-learning-analytics.jsonc
+      - name: Verify public health and protected route
+        run: |
+          set -eu
+          url=https://learning-analytics-api.nirav2000-github.workers.dev
+          for n in $(seq 1 12); do
+            if curl --fail --silent --show-error --max-time 15 "$url/health" > /tmp/learning-analytics-health.json; then break; fi
+            sleep 5
+          done
+          node --input-type=module -e "import fs from 'node:fs';const j=JSON.parse(fs.readFileSync('/tmp/learning-analytics-health.json'));if(j.service!=='learning-analytics'||j.version!=='1.0.0'||j.readOnly!==true)process.exit(1)"
+          test "$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$url/v1/session-comparison" -H 'Content-Type: application/json' --data '{}')" = 401
+          test "$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$url/v1/session-comparison" -H 'Origin: https://example.invalid' --data '{}')" = 403
+          echo "PASS: API health and anonymous/cross-origin access denial; no private reads."

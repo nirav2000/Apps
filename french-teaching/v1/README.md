@@ -239,3 +239,7 @@ The Unlocking planner now treats related overlapping targets as one practice opp
 
 ### Answer history filters — 28 November 2026
 Answer history filters the already-visible private learner rows by original marking, local date, lesson/section and recorded day/stage, plus optional inclusive local time-of-day bounds. Options are drawn from existing records; older records without a stage remain selectable as No stage recorded. Filters combine before pagination, clear together and reset when switching learners. The full answer-history export remains unchanged; filters never modify evidence, scores, access scope or protected check answers. Synthetic unit and existing assessment browser tests cover the combined controls, reset and mobile width.
+
+
+### Read-only cloud analytics (28 November 2026)
+The existing Learning dashboard → Session journey page includes an authenticated before/after comparison. Shared analytics worker, metrics, client, OpenAPI contract and synthetic tests are in [learning-analytics/v1](../../learning-analytics/v1/README.md). It uses the existing owner Firebase user session and read rules. There are no changes to App Monitor, identity, credentials or stored evidence. The response contains aggregate counts only. Deployment does not itself connect ChatGPT to private data.

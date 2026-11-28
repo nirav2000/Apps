@@ -5,7 +5,7 @@
 <script type="module">
 import {mountFrenchCourse} from '../french-teaching/v1/index.js';
 const db={};const docs=new Map();
-const auth={currentUser:{uid:'test-owner'}};
+const auth={currentUser:{uid:'test-owner',getIdToken:async()=> 'synthetic-analytics-test-token'}};
 const firestore={
   collection(_db,...parts){return parts.join('/');},
   doc(col,id){return col+'/'+id;},
