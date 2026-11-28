@@ -176,7 +176,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   function planAdaptive(status){
     if(!answerStore||!state.store)return null;
     const options={status,queue:revisions(),audits:audits(),evidence:state.store.getEntries(),sessionId:currentSession(),track:state.track};
-    const plan=responsivePlan(options)||chooseAdaptivePlan(options);
+    const plan=state.track==='unlocking'?responsivePlan(options):chooseAdaptivePlan(options);
     if(!plan||plan.resume)return plan;
     if(!recordAttempt({ref:plan.id,activity:'Personal teaching',question:plan.en,expected:plan.fr,result:'signal',marker:'adaptive-plan-v1',reason:plan.reason,signal:{kind:'adaptive-plan',plan},context:{sessionId:plan.sessionId,track:plan.track,unitId:plan.unitId,position:plan.position}}))return null;
     return plan;

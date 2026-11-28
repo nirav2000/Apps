@@ -1,4 +1,4 @@
-import {focusedAssessmentItem,responsiveRecallItem,attemptedOptionalRefs} from './responsive-practice.js';
+import {focusedAssessmentItem,responsiveRecallItem,attemptedOptionalRefs,completeUtterance} from './responsive-practice.js';
 import {ALL_UNITS,unitsForTrack,lessonRows,guidedStatus,guidedLesson} from './guided-lessons.js';
 import {STAGES,assessmentStats,baselineFor,pendingChecks,pendingRepairs,repairRef,nextCheckDate,markAssessment,ERROR_TIPS,availableExperiment,experimentStats,experimentDeck,assessmentDeck,teachingFinishedAt,assessmentComparison,checkResult} from './assessment.js';
 import {exactAudit} from './answer-history.js';
@@ -123,7 +123,8 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
     if(!unlocking)return distinct.sort((a,b)=>priority(b)-priority(a)).slice(0,limit);
     const ledger=practiceLedger(getAudits(),getTrack());
     const fresh=r=>!ledger.recentlySeen(r.fr)&&!ledger.saturated(r.fr);
-    const candidates=preferredUnit?distinct.filter(fresh):distinct;
+    const connected=distinct.filter(r=>completeUtterance(r.fr));
+    const candidates=preferredUnit?connected.filter(fresh):connected;
     const length=r=>Math.min(12,practiceKey(r.fr).split(' ').length);
     return candidates.sort((a,b)=>Number(fresh(b))-Number(fresh(a))||priority(b)-priority(a)||length(b)-length(a)).slice(0,limit);
   };
@@ -135,10 +136,10 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
     const attempted=attemptedOptionalRefs(audits,session.id);
     const budget=unlocking?Math.max(0,3-attempted.size):Infinity;
     const repairs=budget>0?pendingRepairs(es,now,getTrack()).filter(x=>!unlocking||!attempted.has(repairRef(x))):[];
-    const repair=repairs.length?(unlocking?focusedAssessmentItem(repairs[0],audits,es):repairs[0]):null;
+    const repair=unlocking?repairs.map(x=>focusedAssessmentItem(x,audits,es)).find(x=>completeUtterance(x.fr))||null:repairs[0]||null;
     const extras=budget>0&&(!unlocking||!repair)?extraRecall(es,now,getTrack()).filter(x=>!unlocking||!attempted.has(x.ref+':adaptive-recall')):[];
     const adaptive=unlocking?extras.map(x=>responsiveRecallItem(x,audits,es,now)).find(Boolean):extras[0];
-    const revisionCount=getRevisionItems().length,patternCount=getPatternItems().length;
+    const revisionCount=unlocking?0:getRevisionItems().length,patternCount=getPatternItems().length;
     const guided=unitsForTrack(getTrack()).map(u=>guidedStatus(u.id,es,now));
     const next=guided.find(x=>x.mode==='resume')||guided.find(x=>x.mode==='new');
     const baseline=next?baselineFor(next.unit.id,es,now):null;

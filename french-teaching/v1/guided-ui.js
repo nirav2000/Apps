@@ -2,7 +2,7 @@
 // Repeated phrases and gradual fading are original content informed by
 // Michaela teacher descriptions and general Paul Noble teaching principles.
 // No publisher text, recordings or proprietary course scripts are reproduced.
-import {responsiveCoreStep} from './responsive-practice.js';
+import {responsiveCoreStep,contextualBypass,sentenceContext} from './responsive-practice.js';
 import {MAGIC10_VERBS,magicTenFor,magicTenUnitHints} from './magic10.js';
 import {
   ALL_UNITS,unitsForTrack,guidedLesson,guidedStatus,guidedTeachingRef,
@@ -13,7 +13,7 @@ import {exactAudit} from './answer-history.js';
 import {compareFrench,correctionSummary,phraseTarget,frenchTokens,differenceSegments,writingConvention,likelyTypingSlip} from './revision-signals.js';
 import {adaptiveStep,adaptiveOutcome} from './adaptive-teaching.js';
 import {repairDecision} from './revision-repair.js';
-import {curriculumVariants,curriculumNormalize} from './curriculum-meta.js';
+import {curriculumVariants,curriculumNormalize,departureNote} from './curriculum-meta.js';
 import {activeRest,restForUnit,restMarkup} from './study-timing.js';
 import {patternsForModel,grammarPatternsFor} from './unlocking-builder.js';
 import {assemblePiles,pileCount} from './unlocking-expansion.js';
@@ -300,12 +300,12 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     // Persist a bypass separately: it resolves the authored candidate but
     // does not record a learning exposure or independent success.
     while(status.next&&status.unit.incremental){
-      const step=status.next,shared=sharedBypass(step,ledger);
-      if(!shared&&!repeatDecision(step,guidedLesson(status.unit.id).steps,evidence(),ledger))break;
+      const step=status.next,shared=sharedBypass(step,ledger),contextual=contextualBypass(step,status,evidence());
+      if(!contextual&&!shared&&!repeatDecision(step,guidedLesson(status.unit.id).steps,evidence(),ledger))break;
       const ref=skipRef(step);
       if(has(evidence(),ref))break;
       record({concept:step.concept,phase:'practice',support:'worked-example',sourceRef:ref,taughtAt:status.taughtAt||new Date().toISOString()});
-      recordPolicy({step,reason:shared?'Two distinct unaided recalls; move to a different construction':'Repeated oral target already self-checked'});
+      recordPolicy({step,reason:contextual?'Explicitly taught building block; use it in a connected sentence rather than another isolated drill':shared?'Two distinct unaided recalls; move to a different construction':'Repeated oral target already self-checked'});
       const next=currentStatus();if(next.next?.id===step.id)break;status=next;
     }
     if(!status.next)return null;
@@ -437,6 +437,13 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
   const listenInfo=step=>{const en=resolveEnglish(step.fr,step.en);return {fr:step.fr,en,context:listeningContext(step.fr,en,step.audioContext),components:step.components||[]};};
   const listenHints=step=>{const info=listenInfo(step);return listeningSteps(info.fr,info.en,info.context,info.components).slice(0,state.listeningLevel);};
   const listenSupported=()=>state.listeningLevel>0||state.hint>0;
+  const contextMarkup=(step)=>{
+    const c=sentenceContext(step,evidence());if(!c)return '';
+    const row=(label,p)=>p?'<div class="ft-small" style="margin-top:10px"><strong>'+html(label)+'</strong><p lang="fr" style="font-size:1.04rem;margin:4px 0">'+spokenWords(p.fr)+' <button type="button" data-gact="context-speak" data-gtext="'+html(p.fr)+'" aria-label="Hear '+html(p.fr)+'">▶</button></p><p style="margin:2px 0">'+html(p.en)+'</p></div>':'';
+    const example=normaliseAnswer(c.example.fr)!==normaliseAnswer(step.fr)?c.example:null;
+    if(!example&&!c.swap&&!c.reply)return '';
+    return '<aside class="ft-guided-sound ft-sentence-context"><strong>Use it in a conversation</strong>'+row('Build a sentence',example)+row('Swap one component',c.swap)+row('A possible reply · listen and understand',c.reply)+'<p class="ft-small">Teaching examples, not another test. Some pieces may be new.</p></aside>';
+  };
   const page=()=>{
     const {id,status,current,plans,rest}=context();
     if(!status.unit)return '';
@@ -482,17 +489,18 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     if(state.relearn){
       const r=state.relearn,covered=r.phase==='cover';
       const meaning=step.kind==='transcribe'?resolveEnglish(step.fr,step.en):step.en;
-      const repairFrench=r.target||step.fr;
-      const repairPrompt=r.target?'Recall just the corrected expression from this sentence: '+meaning:meaning;
+      const repairFrench=r.rebuild?.fr||step.fr;
+      const repairPrompt=r.rebuild?.en||meaning;
       return head+'<div class="ft-guided-task ft-relearn-task" data-guided-step="'+html(step.id)+'" data-relearn-phase="'+html(r.phase)+'"><p class="ft-eyebrow">A LITTLE EXTRA HELP</p><h3>'+html(r.label)+'</h3><p>'+html(r.reason)+'</p>'+
        (covered?'<p class="ft-relearn-meaning">'+html(repairPrompt||'Recall the French you just heard.')+'</p>'+
         (r.oral?'<p>Say the French aloud without looking.</p>'+advanceButton('relearn-oral-reveal','Reveal and compare'):'<form id="ft-guided-rebuild"><label for="ft-guided-rebuild-answer">Your French</label><input id="ft-guided-rebuild-answer" name="answer" lang="fr" type="text" '+EXACT_ANSWER_ATTRIBUTES+' required><button type="submit" class="ft-primary">Check rebuild</button></form>'):
        (state.result==='incorrect'&&r.phase==='model'&&!r.oral?answerComparison({answer:state.answer,expected:step.fr,result:'incorrect'}):'')+
-       pair(r.target?'Focus on this expression':meaning||'Listen to the expression',repairFrench)+
+       pair(repairPrompt||'Listen to the expression',repairFrench)+
+       (r.rebuild&&r.phase==='model'?contextMarkup({...step,fr:repairFrench,en:repairPrompt}):'')+
        (r.phase==='checked'&&!r.oral?answerComparison({answer:r.answer,expected:repairFrench,result:r.correct?'correct':'incorrect'}):'')+
        (r.phase==='checked'?(r.oral?'<p>Compare with what you said. This is self-checked practice.</p>':r.correct?'<p>Rebuilt correctly with support.</p>':'<p>Still difficult? Try again or return to it later.</p>'):'')+
        '<div class="ft-actions">'+(r.phase==='checked'&&(r.correct||r.oral)?advanceButton('relearn-finish',r.oral?'I have said it correctly → Next':'Continue →'):advanceButton('relearn-cover','Cover and try again'))+
-       (r.phase==='checked'?'<button type="button" data-gact="relearn-defer">Still difficult · revisit later</button>':'')+'</div>')+
+       (r.phase==='checked'||r.rebuild&&r.phase==='model'?'<button type="button" data-gact="relearn-defer">Revisit later · continue learning</button>':'')+'</div>')+
        '<p class="ft-small">Supported practice. Your original answer and score stay unchanged.</p><div class="ft-pause-row"><button type="button" data-gact="pause" class="ft-pause-control">Pause</button></div></div></section>';
     }
     let body='<div class="ft-guided-task'+(unit.incremental?' ft-unlock-task':'')+'" data-guided-step="'+html(step.id)+'"'+(step.unlockAction?' data-unlock-action="'+html(step.unlockAction)+'"':'')+'><p class="ft-eyebrow">'+html(step.unlockAction?({introduce:'NEW BUILDING BLOCK',recall:'COVER & RECALL',build:'BUILD A SENTENCE',reverse:'FRENCH → ENGLISH',write:'INDEPENDENT WRITING',listen:'UNDERSTAND THE REPLY'}[step.unlockAction]||style):style+phase)+'</p>'+
@@ -569,6 +577,7 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
       (step.id.endsWith(':0')||step.id.endsWith(':3')));
     if(teachSound)body+='<aside class="ft-guided-sound"><strong>Sound &amp; spelling to notice: '+html(focus.spelling)+'</strong>'+
       '<p>'+html(focus.note)+'</p><button type="button" data-gact="focus-word">▶ Hear '+html(focus.word)+'</button></aside>';
+    if(showFrench&&step.track==='unlocking'){body+=contextMarkup(step);const note=departureNote(step.fr,step.en);if(note)body+='<p class="ft-small">'+html(note)+'</p>';}
     if(showFrench)body+='<p class="ft-small ft-word-hint">Tap a French word to hear it. Hold it or choose Explore to learn more.</p>';
     if(state.feedback)body+='<p class="'+(isChoice(step)?'ft-sr-only':'ft-guided-feedback '+(state.result||''))+'" role="status">'+html(state.feedback)+'</p>';
     body+='<div class="ft-pause-row"><button type="button" data-gact="pause" class="ft-pause-control">Pause</button></div></div>';
@@ -625,6 +634,7 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     if(slip)info.context.typingSlip=true;
     const audit=exactAudit(answer,expected,correct,{...info,...(slip?{reason:'Possible keyboard slip; original mark retained. Brief correction, no full-sentence relearning.'}:{}),marker:isChoice(step)?'choice-v1':custom?'curriculum-v1':'guided-exact-v1',normalize:isChoice(step)?x=>String(x??''):custom?curriculumNormalize:normaliseAnswer});
     if(custom)audit.accepted=step.kind==='transcribe'?[curriculumNormalize(expected)]:curriculumVariants(expected,step.en);
+    if(correct&&step.kind==='write'&&curriculumNormalize(answer)!==curriculumNormalize(expected)&&audit.accepted?.includes(curriculumNormalize(answer)))audit.reason='Accepted alternative translation. '+departureNote(expected,step.en);
     return recordAttempt(audit);
   };
   const choose=(option)=>{
@@ -672,6 +682,7 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     if(correct){
       completion(current,state.hint||state.wrong?'small-prompt':current.support==='none'?'none':'small-prompt');
       state.feedback=state.listeningLevel?'Correct with listening help.':'Correct.';
+      if(current.track==='unlocking'&&current.kind==='write'&&curriculumNormalize(answer)!==curriculumNormalize(current.fr))state.feedback+=' Valid alternative. '+departureNote(current.fr,current.en);
     }else{
       state.wrong=true;
       // Record the unaided failure before showing the model. Completion is
@@ -680,9 +691,8 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
       state.revealed=true;
       if(slip&&!current.adaptivePlan)record({concept:current.concept,phase:'practice',support:'worked-example',sourceRef:current.id+':typing-slip'});
       if(intervention){
-        const target=current.track==='unlocking'&&intervention.targets?.length===1?intervention.targets[0]:null;
-        const focused=target&&frenchTokens(target).length<frenchTokens(current.fr).length?target:null;
-        state.relearn={...intervention,phase:'model',oral:false,...(focused?{target:focused,label:'Focus on the missing expression',reason:'Look at the highlighted correction. Rebuild only the missing or incorrect French, not the whole sentence.'}:{})};
+        const contextual=current.track==='unlocking'&&current.kind==='write';
+        state.relearn={...intervention,phase:'model',oral:false,...(contextual?{rebuild:{fr:current.fr,en:current.en},label:'Build the complete message',reason:'Notice the highlighted component in the full sentence. Say it, then try the whole message, or move on and revisit it later. '+departureNote(current.fr,current.en)}:{})};
       }
     }
     announce();
@@ -700,6 +710,7 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     }
     const act=target.dataset.gact;
     if(!act)return false;
+    if(act==='context-speak'){if(target.dataset.gtext)speak(target.dataset.gtext);return true;}
     const {current}=context();
     if(act.startsWith('listen-')){
       if(!isListening(current))return true;
@@ -794,9 +805,11 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
         if(current&&state.relearn?.oral){state.relearn.phase='checked';announce();playAudio('model',current.fr);focusTarget('[data-gact="relearn-finish"]');}break;
       case 'relearn-defer':
       case 'relearn-finish':
-        if(current&&state.relearn?.phase==='checked'){
-          if(act==='relearn-defer')recordSignal(current.fr,'manual',current.fr,{english:current.en,targetKind:'phrase',context:signalContext(current)});
+        if(current&&state.relearn&&(state.relearn.phase==='checked'||act==='relearn-defer'&&state.relearn.rebuild&&state.relearn.phase==='model')){
+          if(act==='relearn-defer'&&!state.relearn.rebuild)recordSignal(current.fr,'manual',current.fr,{english:current.en,targetKind:'phrase',context:signalContext(current)});
           if(state.relearn.oral&&!logGuided(current,null,false,{model:true}))break;
+          if(current.track==='unlocking'&&['guided','recap'].includes(current.stage)&&state.relearn.rebuild&&state.relearn.correct&&!has(evidence(),current.id+':context-repaired'))record({concept:current.concept,phase:'practice',support:'worked-example',sourceRef:current.id+':context-repaired'});
+          if(current.track==='unlocking'&&['guided','recap'].includes(current.stage)&&state.relearn.rebuild&&act==='relearn-defer'&&!has(evidence(),current.id+':context-deferred'))record({concept:current.concept,phase:'practice',support:'worked-example',sourceRef:current.id+':context-deferred'});
           state.relearn=null;completion(current,'worked-example');void advance(current.fr);
         }break;
       case 'oral-retry':
@@ -839,8 +852,8 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     if(form.id==='ft-guided-rebuild'){
       event.preventDefault();const current=context().current,r=state.relearn,value=form.querySelector('input[name="answer"]')?.value||'';
       if(!current||!r||r.phase!=='cover'||!value.trim())return true;
-      const expected=r.target||current.fr,correct=markAnswer(value,expected);
-      if(!recordAttempt(exactAudit(value,expected,correct,{ref:current.id+':supported-rebuild',activity:'Guided relearning',question:r.target?'Rebuild the corrected expression':current.en,marker:'listening-rebuild-v1',support:'worked-example',targetLang:'fr',context:{...signalContext(current),fr:expected,en:r.target?'':current.en,kind:'write',listeningRebuild:true}})))return true;
+      const expected=r.rebuild?.fr||current.fr,english=r.rebuild?.en||current.en,correct=current.track==='unlocking'&&current.kind!=='transcribe'?curriculumVariants(expected,english).includes(curriculumNormalize(value)):markAnswer(value,expected);
+      if(!recordAttempt({...exactAudit(value,expected,correct,{ref:current.id+':supported-rebuild',activity:'Guided relearning',question:english,marker:'listening-rebuild-v1',support:'worked-example',targetLang:'fr',context:{...signalContext(current),fr:expected,en:english,kind:'write',listeningRebuild:true}}),...(current.track==='unlocking'&&current.kind!=='transcribe'?{accepted:curriculumVariants(expected,english)}:{})}))return true;
       Object.assign(r,{phase:'checked',answer:value,correct});announce();playAudio('correction',expected);focusTarget('[data-ft-advance]');return true;
     }
     if(form.id!=='ft-guided-form')return false;

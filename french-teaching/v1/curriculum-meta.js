@@ -8,9 +8,20 @@ export const TRACKS=Object.freeze([
 export const trackName=id=>TRACKS.find(t=>t.id===id)?.name||TRACKS[0].name;
 export const validTrack=id=>TRACKS.some(t=>t.id===id);
 export const curriculumNormalize=normaliseAnswer;
+// Accept context-appropriate alternatives, not global synonym substitution.
+function ambiguousDeparture(fr,en){
+ const base=curriculumNormalize(fr),prompt=String(en).toLowerCase().replace(/[.!?]+$/,'').trim();
+ if(base==='partir'&&['to leave','to depart','to go / leave','to go/leave','to leave / go'].includes(prompt))return true;
+ return /^(?:je (?:peux|dois|veux|vais|voudrais)|on (?:peut|doit|va)|nous (?:pouvons|devons|allons)|tu (?:peux|dois|vas)|vous (?:pouvez|devez|allez)) partir$/.test(base)&&
+ /^(?:(?:i|we|you) (?:can|must|need to|have to|want to|would like to|am going to|are going to)|i'm going to|we're going to|you're going to) leave$/.test(prompt);
+}
+export function departureNote(fr,en){
+ return ambiguousDeparture(fr,en)?'Partir means to leave or set off; sortir means to go out or exit a place. With no further context, both can be reasonable. For setting off on a journey, prefer partir.':'';
+}
 export function curriculumVariants(fr,en=''){
  const base=curriculumNormalize(fr),prompt=String(en).toLowerCase(),xs=new Set([base]);
  const add=s=>xs.add(curriculumNormalize(s));
+ if(ambiguousDeparture(fr,en))add(base.replace(/partir$/,'sortir'));
  if(base.includes('marron'))add(base.replaceAll('marron',base.includes('souris')?'brune':'brun'));
  if(base.includes('un défi'))add(base.replace('un défi','un challenge'));
  if(base==='ça va bien')add('je vais bien');

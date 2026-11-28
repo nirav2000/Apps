@@ -224,7 +224,7 @@ export function guidedStatus(unitId,entries,now=Date.now()){
     return {...x,id:repairId,kind:oral?'model':'write',stage:'repair',modelInitiallyShown:false,unlockAction:oral?(x.unlockAction==='reverse'?'reverse':'recall'):x.unlockAction,
       prompt:oral?'Cover the answer and try this earlier building block again.':'One more try at a phrase that needed correction.',
       support:'small-prompt',cue:'Remember the structure: '+x.structure,novel:false,
-      completed:refs.has(guidedRefs(repairId).complete)};
+      completed:refs.has(guidedRefs(repairId).complete)||(lesson.unit.track==='unlocking'&&['guided','recap'].includes(x.stage)&&(refs.has(x.id+':context-repaired')||refs.has(x.id+':context-deferred')))};
   });
   const repairPending=repairs.filter(x=>!x.completed);
   const interleaved=lesson.unit.incremental?repairPending.find(r=>{const i=lesson.steps.findIndex(s=>r.id.endsWith(s.id.slice(GUIDED_PREFIX.length)));return i>=0&&main.slice(i+1,i+4).filter(s=>s.completed).length>=2;}):null;

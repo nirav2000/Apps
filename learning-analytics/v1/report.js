@@ -100,8 +100,8 @@ function measure(exercises,plans,journey,progress,start,end,sid=null){
  const unitCounts=new Map();
  for(const p of completed){progressCounts[p.category]++;unitCounts.set(p.unit,(unitCounts.get(p.unit)||0)+1)}
  const validPlans=planRows.map(a=>a.signal.plan),targets=new Set(validPlans.map(p=>practiceKey(p.target||'')).filter(Boolean));
- const versions={legacy:0,v2:0,v3:0,other:0};
- for(const p of validPlans)versions[p.policyVersion===3?'v3':p.policyVersion===2?'v2':p.policyVersion==null?'legacy':'other']++;
+ const versions={legacy:0,v2:0,v3:0,v4:0,other:0};
+ for(const p of validPlans)versions[p.policyVersion===4?'v4':p.policyVersion===3?'v3':p.policyVersion===2?'v2':p.policyVersion==null?'legacy':'other']++;
  return {window:{start:iso(start),end:iso(end),minutes:Math.round((end-start)/MIN*10)/10},
   exercises:answers.length,frenchPrompts:french.length,distinctFrenchPrompts:counts.size,multiwordPrompts:multi.length,
   exactRepeatOccurrences:same,exactRepeatPercent:pct(same,french.length),similarMultiwordOccurrences:near,similarMultiwordPercent:pct(near,multi.length),

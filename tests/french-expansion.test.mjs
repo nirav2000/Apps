@@ -89,3 +89,27 @@ test('four-pile UI reveals the sentence, distinguishes help and self-checked rec
  assert.ok(audits.every(a=>a.marker==='unscored'));
  click('mix-finish');assert.ok(rows.some(r=>r.source.ref===guidedRefs(w.id).complete));ui.leave();
 });
+
+test('guided contextual rebuild uses full matching prompt, accepts alternatives and preserves initial failure',()=>{
+ const u=EXPANSION_UNITS[0],steps=guidedLesson(u.id).steps;
+ const now=Date.now()-10000,rows=[event(guidedTeachingRef(u.id),now),...steps.filter(s=>s.stage==='present'&&/^(je peux|partir|je dois)$/i.test(s.fr)).map(s=>complete(s,now))],audits=[];
+ const plan={id:'adaptive-v1:'+u.id+':test',unitId:u.id,track:'unlocking',mode:'recall',key:'partir',target:'partir',targetKind:'word',structure:u.id,fr:'Je peux partir.',en:'I can leave.',policyVersion:4,newContext:true};
+ const ui=createGuidedInterface({getEntries:()=>rows,getTrack:()=> 'unlocking',planAdaptive:()=>plan,record:r=>rows.push(event(r.sourceRef,Date.now(),{correct:r.correctCount||0,total:r.total||0})),recordAttempt:r=>{audits.push(r);return true;},speak:()=>{},refresh:()=>{}});
+ ui.start(u.id);
+ assert.equal(ui.current().fr,'Je peux partir.');
+ const submit=(id,value)=>ui.submit({id,querySelector:()=>({value})},{preventDefault(){}});
+ submit('ft-guided-form','Je peux manger');
+ assert.match(ui.page(),/Build the complete message/);
+ assert.doesNotMatch(ui.page(),/Recall just the corrected expression/);
+ ui.click({dataset:{gact:'relearn-cover'}});
+ assert.match(ui.page(),/I can leave/);
+ submit('ft-guided-rebuild','Je peux partir');
+ assert.equal(audits.at(-1).result,'correct');assert.equal(audits.at(-1).support,'worked-example');assert.equal(audits.at(-1).expected,'Je peux partir.');
+ assert.equal(audits[0].result,'incorrect');
+ ui.leave();
+ ui.start(u.id);
+ submit('ft-guided-form','Je peux sortir');
+ assert.equal(audits.at(-1).result,'correct');
+ assert.match(ui.page(),/Valid alternative/);
+ ui.leave();
+});
