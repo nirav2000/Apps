@@ -4,7 +4,7 @@ import {GUIDED_UNITS,guidedLesson,guidedTeachingRef,guidedCompletionRefs} from '
 import {assessmentDeck,teachingFinishedAt} from '../french-teaching/v1/assessment.js';
 import {normalizeEvidence} from '../learning-evidence/v1/index.js';
 import {ASSESSMENT_DAY as DAY} from '../learning-evidence/v1/assessment.js';
-import {MINUTE,MINIMUM_REST_MS,GRACE_MS,activeRest,restForUnit,scheduledPractice,prioritizedChecks,overdueWords,countdownText,restMarkup,alertKeys} from '../french-teaching/v1/study-timing.js';
+import {MINUTE,MINIMUM_REST_MS,GRACE_MS,activeRest,restForUnit,scheduledPractice,prioritizedChecks,overdueWords,countdownText,restMarkup,alertKeys,quietReminderDue,reminderSettingsMarkup} from '../french-teaching/v1/study-timing.js';
 const unit=GUIDED_UNITS[0],t=Date.parse('2026-11-25T09:00:00Z');
 let seq=0;
 const scope={appId:'next-french',accountId:'parent',learnerId:'adult'};
@@ -61,4 +61,20 @@ test('rest clock uses the approved text and a true five-minute deadline',()=>{
  assert.match(markup,/03:00/);assert.match(markup,/Time to let it settle/);
  assert.match(markup,/Minimum break: 5 minutes/);
  assert.match(markup,/data-rest-anchor="/);
+});
+
+test('quiet reminder is delayed-recall only, once per device per day, background and daytime only',()=>{
+ const now=new Date(2026,10,28,12,0,0).getTime(),due={overdue:[{stage:'day1',at:now-DAY}]};
+ const opts={now,visibility:'hidden',lastForegroundAt:now-11*MINUTE,lastSentAt:0};
+ assert.equal(quietReminderDue(due,opts),true);
+ assert.equal(quietReminderDue(due,{...opts,visibility:'visible'}),false);
+ assert.equal(quietReminderDue(due,{...opts,lastForegroundAt:now-9*MINUTE}),false);
+ assert.equal(quietReminderDue(due,{...opts,lastSentAt:now-DAY+1}),false);
+ assert.equal(quietReminderDue(due,{...opts,lastSentAt:now-DAY}),true);
+ assert.equal(quietReminderDue({overdue:[{stage:'immediate',at:now-MINUTE}]},opts),false);
+ assert.equal(quietReminderDue({overdue:[],words:[{at:now-DAY}]},opts),false);
+ const night=new Date(2026,10,28,21,0,0).getTime();
+ assert.equal(quietReminderDue(due,{...opts,now:night}),false);
+ assert.match(reminderSettingsMarkup({supported:true}),/Enable daily device reminder/);
+ assert.match(reminderSettingsMarkup({supported:true,enabled:true}),/Turn off daily device reminder/);
 });

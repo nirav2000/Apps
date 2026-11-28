@@ -7,6 +7,7 @@ on:
       - 'learning-evidence/v1/firestore-cloud.js'
       - 'tests/french-browser*'
       - 'tests/french-analytics-browser.mjs'
+      - 'tests/french-session-diagnostics-browser.mjs'
       - 'learning-analytics/v1/client.js'
       - 'tests/french-assessment-browser.mjs'
       - 'tests/french-curriculum-browser.mjs'
@@ -50,7 +51,7 @@ jobs:
           # Collect every scenario result instead of hiding later failures behind
           # the first failing test. The release gate still fails if any fails.
           failed=0
-          for scenario in tests/french-browser.mjs tests/french-auth-browser.mjs tests/french-ios-auth-browser.mjs tests/french-passkey-browser.mjs tests/french-extensions-browser.mjs tests/french-adaptive-browser.mjs tests/french-guided-browser.mjs tests/french-dictionary-browser.mjs tests/french-assessment-browser.mjs tests/french-curriculum-browser.mjs tests/french-study-timing-browser.mjs tests/french-learning-path-browser.mjs tests/french-analytics-browser.mjs; do
+          for scenario in tests/french-browser.mjs tests/french-auth-browser.mjs tests/french-ios-auth-browser.mjs tests/french-passkey-browser.mjs tests/french-extensions-browser.mjs tests/french-adaptive-browser.mjs tests/french-guided-browser.mjs tests/french-dictionary-browser.mjs tests/french-assessment-browser.mjs tests/french-curriculum-browser.mjs tests/french-study-timing-browser.mjs tests/french-learning-path-browser.mjs tests/french-analytics-browser.mjs tests/french-session-diagnostics-browser.mjs; do
             echo "=== $scenario ==="
             if ! node "$scenario"; then
               echo "::error::Failed: $scenario"

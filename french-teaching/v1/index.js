@@ -13,13 +13,14 @@ import {ALL_UNITS,unitsForTrack,guidedStatus,guidedLesson} from './guided-lesson
 import {wordKey,revisionEvents,revisionQueue,clozeFor,createTypingSample,correctionSummary,revisionImport,containsTarget,revisionLabel,revisionEligibility,groupRevisionTargets} from './revision-signals.js';
 import {adaptivePlans,chooseAdaptivePlan} from './adaptive-teaching.js';
 import {practiceLedger,deferRepeatedTargets} from './unlocking-adaptive.js';
-import {activeRest,scheduledPractice,prioritizedChecks,overdueWords,noticeMarkup,updateStudyClocks,alertKeys,restMarkup} from './study-timing.js';
+import {activeRest,scheduledPractice,prioritizedChecks,noticeMarkup,updateStudyClocks,quietReminderDue,reminderSettingsMarkup,restMarkup} from './study-timing.js';
 import {ANSWER_APP,createAnswerHistory,exactAudit,visibleHistory,answerHistoryPage} from './answer-history.js';
 import {JOURNEY_APP,createJourneyRecorder,journeyControl,todaySnapshot,journeyEntries,journeyPage} from './session-journey.js';
 import {repairDecision,revisionResultsMarkup,lastRevisionBatch} from './revision-repair.js';
 import {createEvidenceStore} from '../../learning-evidence/v1/index.js';
 import {createFirestoreEvidenceCloud} from '../../learning-evidence/v1/firestore-cloud.js';
 import {defaultComparison,requestComparison,comparisonMarkup} from '../../learning-analytics/v1/client.js';
+import {readDiagnosticSource,buildDiagnostic,diagnosticMarkup} from './session-diagnostics.js';
 
 const APP_ID='next-french';
 const VOICE_KEY='next-french:preferred-voice';
@@ -73,7 +74,27 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   let selectedWord=null,wordToolbar=null,wordPress=null,suppressedWordClick=null;
   let answerStore=null,answerCloud=null,historyFilter={},historyLimit=50;
   let analytics={form:defaultComparison(),busy:false,report:null,error:''},analyticsEpoch=0;
-  function resetAnalytics(){analyticsEpoch++;analytics={form:defaultComparison(),busy:false,report:null,error:''};}
+  let diagnostic={busy:false,source:null,sessionIndex:0,includePrevious:false,report:null,error:''},diagnosticEpoch=0;
+  function resetDiagnostic(){diagnosticEpoch++;diagnostic={busy:false,source:null,sessionIndex:0,includePrevious:false,report:null,error:''};}
+  function resetAnalytics(){analyticsEpoch++;analytics={form:defaultComparison(),busy:false,report:null,error:''};resetDiagnostic();}
+  function refreshDiagnosticReport(){
+    try{diagnostic={...diagnostic,report:buildDiagnostic(diagnostic.source,{sessionIndex:diagnostic.sessionIndex,includePrevious:diagnostic.includePrevious}),error:''};}
+    catch(e){diagnostic={...diagnostic,report:null,error:String(e.message||'No recorded session')};}
+  }
+  async function loadDiagnostic(){
+    if(diagnostic.busy||!state.store||state.page!=='journey')return;
+    const epoch=++diagnosticEpoch,profile=state.profile,track=state.track,context=state.context,user=context?.auth?.currentUser;
+    diagnostic={busy:true,source:null,sessionIndex:0,includePrevious:false,report:null,error:''};render();
+    try{
+      const source=await readDiagnosticSource(context,profile,track);
+      if(epoch!==diagnosticEpoch||destroyed||context.auth.currentUser!==user||state.profile!==profile||state.track!==track||state.page!=='journey')return;
+      diagnostic={...diagnostic,busy:false,source};refreshDiagnosticReport();
+    }catch(e){if(epoch===diagnosticEpoch)diagnostic={...diagnostic,busy:false,error:String(e.message||'Cloud records unavailable')};}
+    if(epoch===diagnosticEpoch&&state.page==='journey'&&!destroyed)render();
+  }
+  function diagnosticAllowed(){
+    return !!diagnostic.report&&state.page==='journey'&&state.context?.auth?.currentUser?.uid===state.context.ownerUid&&diagnostic.report.learner===state.profile&&diagnostic.report.track===state.track;
+  }
   async function compareCloud(form){
     if(analytics.busy||!state.context?.auth?.currentUser)return;
     const epoch=++analyticsEpoch,profile=state.profile,track=state.track,auth=state.context.auth,user=auth.currentUser;
@@ -388,40 +409,62 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   }
   function enforceBreak(){const rest=breakForCourse();if(!rest)return false;showBreak(rest);return true;}
   const alertSupported=()=>typeof window.Notification!=='undefined'&&!!navigator.serviceWorker;
-  const alertScope=()=>state.store?'next-french:practice-alerts:'+state.store.scope.accountId+':'+state.profile:'';
-  function alertsEnabled(){try{return !!alertScope()&&localStorage.getItem(alertScope())==='1'&&window.Notification?.permission==='granted';}catch{return false;}}
-  let lastTimingPoll=0,alertInFlight=false,alertNotice='';
+  // New quieter preference is deliberately opt-in. Legacy per-learner
+  // frequent-alert settings do not silently enable daily device reminders.
+  const DAILY_ALERT_KEY='next-french:daily-reminder:v2';
+  const DAILY_ALERT_LAST=DAILY_ALERT_KEY+':last';
+  const alertScope=()=>state.store?DAILY_ALERT_KEY:'';
+  function alertsEnabled(){try{return !!alertScope()&&localStorage.getItem(DAILY_ALERT_KEY)==='1'&&window.Notification?.permission==='granted';}catch{return false;}}
+  let lastTimingPoll=0,alertInFlight=false,alertNotice='',lastForegroundAt=Date.now(),legacyAlertsClosed=false;
+  async function closePracticeAlerts(){
+    try{const reg=await navigator.serviceWorker?.getRegistration();for(const n of await reg?.getNotifications?.({tag:'next-french-practice'})||[])n.close();}catch{}
+  }
+  function migratePracticeAlerts(){
+    if(legacyAlertsClosed)return;legacyAlertsClosed=true;
+    // Clear legacy delivered alerts once; do not touch OS permission or
+    // notification subscriptions of any other app.
+    try{if(localStorage.getItem(DAILY_ALERT_KEY+':migrated')!=='1'){localStorage.setItem(DAILY_ALERT_KEY+':migrated','1');void closePracticeAlerts();}}catch{}
+  }
   async function togglePracticeAlerts(){
     const key=alertScope();if(!key||!alertSupported())return;
-    if(alertsEnabled()){try{localStorage.removeItem(key);}catch{}alertNotice='Device alerts turned off.';timingTick(true);return;}
+    if(alertsEnabled()){try{localStorage.removeItem(key);}catch{}void closePracticeAlerts();alertNotice='Device reminders turned off. Today still shows due checks.';timingTick(true);return;}
     try{
       const permission=window.Notification.permission==='granted'?'granted':await window.Notification.requestPermission();
       if(key!==alertScope())return;
-      if(permission!=='granted'){alertNotice='Notification permission was not granted. In-app reminders still work.';timingTick(true);return;}
+      if(permission!=='granted'){alertNotice='Device permission not granted. In-app reminders still work.';timingTick(true);return;}
       const reg=await navigator.serviceWorker.getRegistration();
-      if(!reg?.active){alertNotice='Device alerts need an active installed web app. In-app reminders still work.';timingTick(true);return;}
-      localStorage.setItem(key,'1');alertNotice='Device alerts enabled while Next is open.';timingTick(true);
-    }catch{alertNotice='Device alerts unavailable. In-app reminders still work.';timingTick(true);}
+      if(!reg?.active){alertNotice='Device reminders need an active installed web app. In-app reminders still work.';timingTick(true);return;}
+      localStorage.setItem(key,'1');alertNotice='Quiet daily reminders enabled. No alerts while you are using Next.';timingTick(true);
+    }catch{alertNotice='Device reminders unavailable. In-app reminders still work.';timingTick(true);}
   }
-  async function notifyOverdue(keys){
-    if(!keys.length||!alertsEnabled()||alertInFlight)return;
-    const scope=alertScope(),storageKey=scope+':sent';
-    let sent=[];try{sent=JSON.parse(localStorage.getItem(storageKey)||'[]');if(!Array.isArray(sent))sent=[];}catch{}
-    const fresh=keys.filter(k=>!sent.includes(k));if(!fresh.length)return;
+  async function notifyOverdue(schedule){
+    if(!alertsEnabled()||alertInFlight||destroyed)return;
+    const profile=state.profile,track=state.track;
+    const eligible=()=>{
+      let lastSentAt=0;try{lastSentAt=Number(localStorage.getItem(DAILY_ALERT_LAST)||0);}catch{return false;}
+      return alertsEnabled()&&!destroyed&&profile===state.profile&&track===state.track&&quietReminderDue(schedule,{now:Date.now(),visibility:document.visibilityState,lastForegroundAt,lastSentAt});
+    };
+    if(!eligible())return;
     alertInFlight=true;
     try{
-      const reg=await navigator.serviceWorker.getRegistration();
-      if(scope!==alertScope()||!alertsEnabled()||!reg?.active)return;
-      await reg.showNotification('Next French · Practice overdue',{body:'A scheduled French practice is overdue. Open Next to resume learning.',tag:'next-french-practice',data:{nextFrench:true}});
-      localStorage.setItem(storageKey,JSON.stringify([...new Set([...sent,...fresh])].slice(-300)));
+      const deliver=async()=>{
+        if(!eligible())return;
+        const reg=await navigator.serviceWorker.getRegistration();if(!reg?.active||!eligible())return;
+        // Reserve the device-wide daily slot before showing the notification.
+        // This also suppresses a second tab/profile if storage is shared.
+        localStorage.setItem(DAILY_ALERT_LAST,String(Date.now()));
+        await reg.showNotification('Next French · Recall ready',{body:'A delayed lesson check is ready. Return when convenient.',tag:'next-french-practice',renotify:false,data:{nextFrench:true}});
+      };
+      if(navigator.locks?.request)await navigator.locks.request(DAILY_ALERT_LAST,{ifAvailable:true},lock=>lock?deliver():undefined);
+      else await deliver();
     }catch{}finally{alertInFlight=false;}
   }
   function timingTick(force=false){
     if(destroyed)return;
-    const now=Date.now();updateStudyClocks(el(),now);
+    const now=Date.now();if(document.visibilityState==='visible')lastForegroundAt=now;updateStudyClocks(el(),now);
     if(!state.store||state.loading||(!force&&now-lastTimingPoll<15000))return;
     lastTimingPoll=now;
-    const entries=state.store.getEntries(),schedule=scheduledPractice(entries,now,state.track),words=overdueWords(revisions(),now),rest=activeRest(entries,now,null);
+    const entries=state.store.getEntries(),schedule=scheduledPractice(entries,now,state.track),rest=activeRest(entries,now,null);
     if(state.page==='roadmap'){
       if(rest){showBreak(rest);return;}
       const protectedUnits=roadmapProtected(),sig=roadmapEvidenceSignature(entries,protectedUnits);
@@ -431,14 +474,14 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(slot){
       const show=SAFE_BREAK_PAGES.has(state.page)&&!revision;
       const clock=rest&&show&&state.page!=='home'?'<section class="ft-card ft-global-rest"><h2>Learning break</h2>'+restMarkup(rest,now)+'<button type="button" data-eact="daily" data-ft-advance data-rest-continue disabled aria-disabled="true">Continue when the break finishes</button></section>':'';
-      const markup=clock+(show&&['home','evidence','signals','settings'].includes(state.page)?noticeMarkup(schedule,words,rest,{enabled:alertsEnabled(),supported:['home','settings'].includes(state.page)&&alertSupported(),actions:state.page==='home'}):'');
-      const message=show&&alertNotice?'<p class="ft-small" role="status">'+esc(alertNotice)+'</p>':'';
+      const markup=clock+(show&&state.page==='settings'?reminderSettingsMarkup({enabled:alertsEnabled(),supported:alertSupported()}):show&&state.page==='home'&&!rest&&schedule.overdue.length?noticeMarkup(schedule,[],null,{actions:false}):'');
+      const message=show&&state.page==='settings'&&alertNotice?'<p class="ft-small" role="status">'+esc(alertNotice)+'</p>':'';
       const existing=slot.querySelector('[data-rest-until]');if(!(existing&&rest&&Number(existing.dataset.restUntil)===rest.readyAt)&&slot.dataset.markup!==markup+message){slot.innerHTML=markup+message;slot.dataset.markup=markup+message;updateStudyClocks(slot,now);}
     }
     const path=el().querySelector('[data-learning-path]');
     if(path){const running=path.querySelector('[data-rest-until]');if(!(running&&rest&&Number(running.dataset.restUntil)===rest.readyAt)){const markup=assessmentUI.overview();if(path.dataset.markup!==markup){path.innerHTML=markup;path.dataset.markup=markup;updateStudyClocks(path,now);}}}
     captureJourneyScreen();
-    void notifyOverdue(alertKeys(schedule,words));
+    migratePracticeAlerts();void notifyOverdue(schedule);
   }
   function teach(kind){
     if(!state.store)return;
@@ -988,7 +1031,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     const ready=!!state.store;
     el().innerHTML=top()+(state.loading?'<section class="ft-card">Checking your Firebase session…</section>':
       (!ready?login():nav()+'<div data-study-notice></div>'+
-      (state.page==='home'?overview():state.page==='explore'?explore():state.page==='evidence'?assessmentUI.dashboard()+'<section class="ft-card"><h2>Session journey</h2><p>Inspect the sequence of activities and Today-page changes.</p><button data-page="journey">Open session journey →</button></section>':state.page==='journey'?comparisonMarkup(analytics.report&&(analytics.report.learnerId!==state.profile||analytics.report.track!==state.track)?{form:analytics.form}:analytics)+journeyPage(journeyRecorder?.rows()||[],state.track,journeyWarning,journeyRecorder?.pending()||[]):state.page==='roadmap'?roadmapRender():state.page==='history'?answerHistoryPage(historyRows(),historyFilter,historyLimit):state.page==='signals'?revisionPage():state.page==='patterns'?patternPage():state.page==='assessment'?assessmentUI.page():state.page==='settings'?settings():state.page==='lesson'?guidedUI.page():state.page==='magic'?guidedUI.reference():
+      (state.page==='home'?overview():state.page==='explore'?explore():state.page==='evidence'?assessmentUI.dashboard()+'<section class="ft-card"><h2>Session journey</h2><p>Inspect the sequence of activities and Today-page changes.</p><button data-page="journey">Open session journey →</button></section>':state.page==='journey'?diagnosticMarkup(diagnosticAllowed()||!diagnostic.report?diagnostic:{busy:false,error:'Reload for the active learner.'})+comparisonMarkup(analytics.report&&(analytics.report.learnerId!==state.profile||analytics.report.track!==state.track)?{form:analytics.form}:analytics)+journeyPage(journeyRecorder?.rows()||[],state.track,journeyWarning,journeyRecorder?.pending()||[]):state.page==='roadmap'?roadmapRender():state.page==='history'?answerHistoryPage(historyRows(),historyFilter,historyLimit):state.page==='signals'?revisionPage():state.page==='patterns'?patternPage():state.page==='assessment'?assessmentUI.page():state.page==='settings'?settings():state.page==='lesson'?guidedUI.page():state.page==='magic'?guidedUI.reference():
        state.page==='alphabet'?alphabet():state.page==='sounds'?sounds():state.page==='sound-quiz'?soundQuiz():state.page==='knowledge'?knowledge():
        state.page==='workshop'?workshop():state.page==='practice'||state.page==='review'?practice():state.page==='alphabet-quiz'?alphaQuiz():pronounce())+(explorePages.some(([p])=>state.page===p)||['alphabet-quiz','sound-quiz'].includes(state.page)?exploreNav():'')))+
       '<p class="ft-foot">Original lessons informed by Barry Smith, Jessica Lund’s published Michaela work, and general repeat-and-build principles described by Paul Noble. Not affiliated with or a reproduction of their courses. <a href="https://jlmfl.wordpress.com/2022/11/27/teaching-grammar-rote-vs-rules/">Lund on rote &amp; rules</a> · <a href="https://jlmfl.wordpress.com/2017/01/15/aides-memoire-1-cuddles/">CUDDLES</a></p>';
@@ -1125,6 +1168,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     speak('la lettre '+state.alphabetQuiz[0].name);
   }
   function setPage(page){
+    if(state.page==='journey'&&page!=='journey')resetDiagnostic();
     if(!state.store){render();return;}
     if(!SAFE_BREAK_PAGES.has(page)&&enforceBreak())return;
     cancelPendingAdvance();patternReview=null;
@@ -1173,7 +1217,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     const rest=breakForCourse();
     if(rest){
       const control=e.target.closest('[data-page],[data-eact],[data-gact],[data-act]');
-      const safe=control&&(SAFE_BREAK_PAGES.has(control.dataset.page)||['sync','export','export-answers','export-journey','analytics-compare','analytics-copy','more-answers','clear-history-filters','practice-alerts','revision-import','link-google','sign-out','reset-password','preview-french-voice'].includes(control.dataset.act)||control.dataset.eact?.startsWith('range-')||control.dataset.eact==='leave'||control.dataset.gact==='pause');
+      const safe=control&&(SAFE_BREAK_PAGES.has(control.dataset.page)||['sync','export','export-answers','export-journey','analytics-compare','analytics-copy','diagnostics-load','diagnostics-copy','diagnostics-download','more-answers','clear-history-filters','practice-alerts','revision-import','link-google','sign-out','reset-password','preview-french-voice'].includes(control.dataset.act)||control.dataset.eact?.startsWith('range-')||control.dataset.eact==='leave'||control.dataset.gact==='pause');
       const lastStep=finishingLesson(rest)&&(e.target.closest('[data-gword],[data-word],[data-choice-word]')||['next','finish-revealed','finish-model','speak','focus-word'].includes(control?.dataset.gact));
       if(!safe&&!lastStep&&e.target.closest('button,[data-word],[data-gword],[data-choice-word]')){e.preventDefault();showBreak(rest);return;}
     }
@@ -1202,6 +1246,18 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(guidedTarget&&guidedUI.click(guidedTarget)){if(e.detail>0&&guidedTarget.dataset.gact==='speak')focusDefaultAdvance();return;}
     const b=e.target.closest('[data-act],[data-page],[data-letter],[data-say],[data-word],[data-sound-group],[data-sound-play],[data-sound-compare],[data-sound-sentence],[data-sound-answer],[data-cuddle-word]');
     if(!b)return;
+    if(b.dataset.act==='diagnostics-load'){await loadDiagnostic();return;}
+    if(b.dataset.act==='diagnostics-copy'){
+      if(!diagnosticAllowed())return;
+      const json=JSON.stringify(diagnostic.report),epoch=diagnosticEpoch,status=el().querySelector('[data-diagnostic-copy-status]');
+      try{await navigator.clipboard.writeText(json);if(status?.isConnected)status.textContent='Copied session JSON. Paste it into ChatGPT.';}
+      catch{if(epoch!==diagnosticEpoch||!diagnosticAllowed())return;const area=el().querySelector('#ft-diagnostic-json');area?.focus();area?.select();if(status?.isConnected)status.textContent='JSON selected. Use Copy, or Download JSON.';}return;
+    }
+    if(b.dataset.act==='diagnostics-download'){
+      if(!diagnosticAllowed())return;
+      const url=URL.createObjectURL(new Blob([JSON.stringify(diagnostic.report,null,2)],{type:'application/json'}));
+      const link=document.createElement('a');link.href=url;link.download='next-french-session-'+state.profile+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return;
+    }
     if(b.dataset.act==='analytics-copy'){if(analytics.report&&state.context?.auth?.currentUser){try{await navigator.clipboard.writeText(JSON.stringify(analytics.report,null,2));b.textContent='Copied aggregate report';}catch{b.textContent='Copy unavailable';}}return;}
     if(b.dataset.act==='practice-alerts'){await togglePracticeAlerts();return;}
     if(b.dataset.act?.startsWith('roadmap-view:')&&state.page==='roadmap'){
@@ -1519,6 +1575,13 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     }
   }
   async function onChange(e){
+    if(e.target.matches('[data-diagnostic-session],[data-diagnostic-previous]')){
+      if(state.page==='journey'&&diagnostic.source&&state.context?.auth?.currentUser?.uid===state.context.ownerUid){
+        if(e.target.matches('[data-diagnostic-session]'))diagnostic.sessionIndex=Number(e.target.value);
+        else diagnostic.includePrevious=e.target.checked;
+        refreshDiagnosticReport();render();
+      }return;
+    }
     const descriptor=journeyControl(e.target);if(descriptor)logJourney('change',{control:descriptor});
     if(e.target.matches('[data-roadmap-setting]')&&state.page==='roadmap'){if(enforceBreak())return;const key=e.target.dataset.roadmapSetting;if(['track','minutes','seconds','module'].includes(key)){roadmap=roadmapSettings({...roadmap,[key]:e.target.value,...(key==='track'?{query:'',languageQuery:'',module:''}:key==='module'?{languageQuery:''}:{})});roadmapOpenUnit='';saveRoadmapSettings();render();}return;}
     if(e.target.matches('[data-track]')){changeTrack(e.target.value);return;}
@@ -1589,7 +1652,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   el().addEventListener('change',onChange);
   el().addEventListener('toggle',roadmapToggle,true);
   const onOnline=()=>syncNow();
-  const onVisible=()=>{if(document.visibilityState==='visible'){logJourney('visibility',{visibility:'visible'});timingTick(true);void syncNow();void syncJourneyNow();}else{logJourney('visibility',{visibility:'hidden'},false);typingSamples=new WeakMap();void syncJourneyNow();}};
+  const onVisible=()=>{lastForegroundAt=Date.now();if(document.visibilityState==='visible'){logJourney('visibility',{visibility:'visible'});timingTick(true);void syncNow();void syncJourneyNow();}else{logJourney('visibility',{visibility:'hidden'},false);typingSamples=new WeakMap();void syncJourneyNow();}};
   const timingInterval=setInterval(()=>timingTick(),1000);
   window.addEventListener('online',onOnline);
   document.addEventListener('visibilitychange',onVisible);
@@ -1598,7 +1661,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     catch(e){state.cloudStatus='Firebase unavailable: '+String(e.message||e);}
     finally{state.loading=false;render();}})();
   return {destroy(){
-    destroyed=true;clearInterval(timingInterval);if(syncTimer)clearTimeout(syncTimer);if(journeyTimer)clearTimeout(journeyTimer);try{journeyRecorder?.flush();}catch{}
+    destroyed=true;resetDiagnostic();clearInterval(timingInterval);if(syncTimer)clearTimeout(syncTimer);if(journeyTimer)clearTimeout(journeyTimer);try{journeyRecorder?.flush();}catch{}
     window.speechSynthesis?.removeEventListener?.('voiceschanged',onVoicesChanged);
     window.removeEventListener('online',onOnline);
     document.removeEventListener('visibilitychange',onVisible);

@@ -16,13 +16,14 @@ try{
    localStorage.setItem('rest-seed-done','yes');
   }
   window.__alerts=[];
+  localStorage.setItem('next-french:practice-alerts:test-owner:adult','1');
   Object.defineProperty(window,'Notification',{configurable:true,value:{permission:'granted',requestPermission:async()=> 'granted'}});
   Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:{getRegistration:async()=>({active:true,showNotification:async(title,options)=>window.__alerts.push({title,options})})}});
  },entries);
  await page.goto('http://127.0.0.1:8898/tests/french-browser-harness.html');
  await page.locator('.ft-tabs').waitFor();
  await page.locator('[data-page="settings"]').click();
- await page.getByRole('button',{name:'Enable device alerts',exact:true}).click();
+ await page.getByRole('button',{name:'Enable daily device reminder',exact:true}).click();
  await page.locator('.ft-tabs [data-page="home"]').click();
  await page.locator('.ft-unified-path [data-rest-until]').waitFor();
  assert.equal(await page.locator('[data-rest-continue]').isDisabled(),true);
@@ -74,10 +75,9 @@ try{
  await page.clock.setSystemTime(Number(deadline)+31*60000);
  await page.clock.runFor(20000);
  await page.locator('.ft-timing-notice.overdue').waitFor();
- await page.waitForFunction(()=>window.__alerts.length===1);
- assert.equal(await page.evaluate(()=>window.__alerts[0].options.data.nextFrench),true);
+ assert.equal(await page.evaluate(()=>window.__alerts.length),0,'Immediate recall must not generate device alerts');
  await page.clock.runFor(20000);
- assert.equal(await page.evaluate(()=>window.__alerts.length),1);
+ assert.equal(await page.evaluate(()=>window.__alerts.length),0);
  await page.locator('[data-profile]').selectOption('sai');
  await page.locator('.ft-e-today').waitFor();
  assert.equal(await page.locator('.ft-timing-notice.overdue').count(),0);
@@ -122,5 +122,5 @@ try{
  await live.locator('#ft-e-answer').waitFor();
  assert.match(await live.locator('.ft-e-question').innerText(),/After teaching/i);
  assert.deepEqual(liveErrors,[]);await live.close();
- console.log('French timed rest browser: actual chapter completion, countdown, locked alternate routes, reload, exact unlock, overdue notification, deduplication and learner scope');
+ console.log('French timed rest browser: actual chapter completion, countdown, locked alternate routes, reload, exact unlock, in-app overdue recall without immediate device notifications, learner scope');
 }finally{await b.close();}

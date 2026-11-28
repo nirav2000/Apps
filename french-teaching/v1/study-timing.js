@@ -128,8 +128,8 @@ export function noticeMarkup(schedule,words,rest,{enabled=false,supported=false,
  const n=schedule.overdue.length+words.length;
  if(!n&&!schedule.due.length&&!rest&&!schedule.next&&!supported)return '';
  const earliest=schedule.overdue[0],oldest=Math.min(...schedule.overdue.map(x=>x.at),words[0]?.at??Infinity),late=Number.isFinite(oldest)?lateText(Date.now()-oldest):'';
- const title=n?'Practice overdue':rest?'Learning break in progress':schedule.due.length?'Practice ready':schedule.next?'Next scheduled practice':'Practice reminders';
- const message=n?(schedule.overdue.length?schedule.overdue.length+' lesson check'+(schedule.overdue.length===1?'':'s')+' overdue. ':'')+(words.length?words.length+' personal revision item'+(words.length===1?'':'s')+' overdue. ':'')+(late?'Oldest shown: '+late+' since due.':'')+(earliest?.missed.length?' An earlier check was missed; do the current check rather than backdating it.':''):
+ const title=n?'Scheduled recall due':rest?'Learning break in progress':schedule.due.length?'Practice ready':schedule.next?'Next scheduled practice':'Practice reminders';
+ const message=n?(schedule.overdue.length?schedule.overdue.length+' lesson check'+(schedule.overdue.length===1?'':'s')+' overdue. ':'')+(words.length?words.length+' personal revision item'+(words.length===1?'':'s')+' overdue. ':'')+'Follow the next activity on Today; return when convenient.'+(earliest?.missed.length?' Do the current check rather than trying to catch up every missed check.':''):
  rest?'Your next independent check unlocks at '+shortDate(rest.readyAt)+'.':
  schedule.due.length?schedule.due[0].name+' · '+schedule.due[0].label+' check is ready.':
  schedule.next?reviewUnitTitle(schedule.next,schedule.next.track)+' · '+reviewStageDetails(schedule.next.stage).title+' · '+reviewAvailability(schedule.next.at)+'.':'No practice is currently scheduled.';
@@ -140,4 +140,17 @@ export function noticeMarkup(schedule,words,rest,{enabled=false,supported=false,
 }
 // Keep system notifications generic and deduplicate per device and learner.
 // Notification consent is requested only by a real user gesture in index.js.
+// Kept as a compatibility helper; notification delivery no longer uses
+// per-item keys, which caused bursts of alerts when a revision became due.
 export function alertKeys(schedule,words){return [...schedule.overdue.map(x=>x.key),...words.map(x=>x.key)];}
+export const QUIET_REMINDER_INTERVAL=24*60*MINUTE;
+export function quietReminderDue(schedule,{now=Date.now(),visibility='visible',lastForegroundAt=now,lastSentAt=0}={}){
+ if(!Number.isFinite(now)||!Number.isFinite(lastForegroundAt)||!Number.isFinite(lastSentAt)||visibility!=='hidden'||now-lastForegroundAt<10*MINUTE||lastSentAt>now||lastSentAt>0&&now-lastSentAt<QUIET_REMINDER_INTERVAL)return false;
+ const hour=new Date(now).getHours();
+ if(hour<8||hour>=20)return false;
+ return (schedule?.overdue||[]).some(x=>['day1','day3','day7','day28'].includes(x.stage)&&Number.isFinite(x.at)&&x.at<=now);
+}
+export function reminderSettingsMarkup({enabled=false,supported=false}={}){
+ return '<section class="ft-card ft-timing-notice" aria-label="Device reminder settings"><div><strong>Practice reminders</strong><p>Today shows your next activity and due checks. Device reminders are off by default. If enabled, a single quiet reminder may appear for delayed lesson recall, at most once in 24 hours, between 08:00 and 20:00, while Next is open in the background. No individual word alerts or five-minute break notifications.</p></div>'+
+ (supported?'<div class="ft-actions"><button type="button" data-act="practice-alerts">'+(enabled?'Turn off daily device reminder':'Enable daily device reminder')+'</button></div>':'<small>Device reminders are unavailable here. The in-app schedule still works.</small>')+'</section>';
+}
