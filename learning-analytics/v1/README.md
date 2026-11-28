@@ -20,3 +20,6 @@ In Next French, choose learner and course, Learning dashboard → Session journe
 ## Deployment and tests
 
 Separate Worker, `wrangler-learning-analytics.jsonc`, using established Cloudflare deployment credentials. GitHub Actions runs synthetic tests before deployment and health/unauthorised checks afterwards. No App Monitor Worker, Firestore, credential or existing evidence changes. Actual owner-authenticated data acceptance requires the owner's existing signed-in browser. Other learning apps require separate reviewed adapters and tests.
+
+### Authentication reliability (20261128b)
+The browser refreshes its existing Firebase ID token once when the API returns 401. No separate account, forced sign-out or credential transfer. The verifier retries a rotated Google public signing key once without cache, and separates unavailable signing-key/configuration services (503) from rejected identity (401). All existing owner, project, signature and Firestore checks remain required. Deployment additionally verifies the Worker's ability to retrieve and import a public Google signing key using `/health?check=signing-keys`; this route is rate limited and reads no learner data. Synthetic tests do not substitute for real owner-session acceptance.

@@ -5,24 +5,47 @@ const JWKS='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@syste
 const json=(data,status=200,origin=null)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin',...(origin===ORIGIN?{'Access-Control-Allow-Origin':ORIGIN}:{})}});
 const decode=x=>Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-x.length%4)%4)),c=>c.charCodeAt(0));
 const parse=x=>JSON.parse(new TextDecoder().decode(decode(x)));
+// Distinguish an unavailable verifier from a rejected identity. Neither case
+// permits a Firestore read. Never return claims, tokens or upstream error text.
+class AuthFailure extends Error{constructor(code,status){super(code);this.code=code;this.status=status}}
+const unavailable=()=>new AuthFailure('auth_service_unavailable',503);
+const rejected=()=>new AuthFailure('owner_sign_in_required',401);
+const publicFetch=(...args)=>fetch(...args);
+const configReady=env=>typeof env.PARENT_UID==='string'&&!!env.PARENT_UID&&env.FIREBASE_PROJECT_ID===PROJECT;
+export const AUTH_BUILD='20261128b';
 class ReadFailure extends Error{constructor(code){super(code);this.code=code}}
 async function upstream(url,init,fetcher){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
  try{return await fetcher(url,{...init,redirect:'error',signal:controller.signal})}finally{clearTimeout(timer)}
 }
-export async function verifyOwner(token,env,{fetcher=fetch,now=Date.now()}={}){
- if(typeof token!=='string'||token.length>8192||!env.PARENT_UID||env.FIREBASE_PROJECT_ID!==PROJECT)throw Error('Authentication unavailable');
- const parts=token.split('.');if(parts.length!==3||parts.some(p=>!p||!/^[A-Za-z0-9_-]+$/.test(p)))throw Error('Invalid token');
- const h=parse(parts[0]),p=parse(parts[1]),t=Math.floor(now/1000);
- if(h.alg!=='RS256'||typeof h.kid!=='string'||!h.kid||p.aud!==PROJECT||p.iss!=='https://securetoken.google.com/'+PROJECT||p.sub!==env.PARENT_UID||(p.user_id!=null&&p.user_id!==p.sub)||!Number.isFinite(p.exp)||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||p.exp<=t||p.iat>t+30||p.auth_time>t+30||p.exp-p.iat>3700)throw Error('Invalid claims');
- const response=await upstream(JWKS,{headers:{Accept:'application/json'},cf:{cacheTtl:300}},fetcher);
- if(!response.ok)throw Error('Signing keys unavailable');
- const jwk=(await response.json()).keys?.find(k=>k.kid===h.kid&&k.kty==='RSA');
- if(!jwk)throw Error('Unknown signing key');
- const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
- if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,decode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1])))throw Error('Invalid signature');
+async function signingKeys(fetcher,refresh=false){
+ try{
+  // Respect Google's cache policy. If the signing key has rotated, make
+  // one uncached request rather than rejecting an otherwise current token.
+  const response=await upstream(JWKS,{headers:{Accept:'application/json'},...(refresh?{cache:'no-store'}:{})},fetcher);
+  if(!response.ok)throw unavailable();
+  const data=await response.json();
+  const keys=Array.isArray(data?.keys)?data.keys.filter(k=>k?.kty==='RSA'&&typeof k.kid==='string'&&typeof k.n==='string'&&typeof k.e==='string'):[];
+  if(!keys.length)throw unavailable();
+  return keys;
+ }catch{throw unavailable()}
+}
+export async function verifyOwner(token,env,{fetcher=publicFetch,now=Date.now()}={}){
+ if(!configReady(env))throw new AuthFailure('auth_configuration_unavailable',503);
+ if(typeof token!=='string'||token.length>8192)throw rejected();
+ const parts=token.split('.');if(parts.length!==3||parts.some(p=>!p||!/^[A-Za-z0-9_-]+$/.test(p)))throw rejected();
+ let h,p;try{h=parse(parts[0]);p=parse(parts[1])}catch{throw rejected()}
+ const t=Math.floor(now/1000);
+ if(!h||!p||h.alg!=='RS256'||typeof h.kid!=='string'||!h.kid||p.aud!==PROJECT||p.iss!=='https://securetoken.google.com/'+PROJECT||p.sub!==env.PARENT_UID||(p.user_id!=null&&p.user_id!==p.sub)||!Number.isFinite(p.exp)||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||p.exp<=t||p.iat>t+30||p.auth_time>t+30||p.exp-p.iat>3700)throw rejected();
+ let jwk=(await signingKeys(fetcher)).find(k=>k.kid===h.kid);
+ if(!jwk)jwk=(await signingKeys(fetcher,true)).find(k=>k.kid===h.kid);
+ if(!jwk)throw rejected();
+ let key;try{key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify'])}catch{throw unavailable()}
+ let valid=false;try{valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,decode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]))}catch{throw rejected()}
+ if(!valid)throw rejected();
  return p.sub;
 }
+
 function unpack(v){
  if(!v||Object.hasOwn(v,'nullValue'))return null;
  if(Object.hasOwn(v,'stringValue'))return v.stringValue;
@@ -34,7 +57,7 @@ function unpack(v){
  if(Object.hasOwn(v,'mapValue'))return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,unpack(x)]));
  return null;
 }
-export async function readApp({uid,learnerId,appId,token,fetcher=fetch}){
+export async function readApp({uid,learnerId,appId,token,fetcher=publicFetch}){
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||!['adult','sai'].includes(learnerId)||!Object.values(APP_ADAPTERS).some(a=>[a.answerApp,a.journeyApp,a.progressApp].includes(appId)))throw new ReadFailure('invalid_scope');
  const parent='projects/'+PROJECT+'/databases/(default)/documents/families/'+uid+'/learners/'+learnerId;
  const prefix=parent+'/progress/evidence-'+appId+'-v1-';
@@ -65,7 +88,7 @@ async function boundedBody(request){
  const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}
  return JSON.parse(new TextDecoder().decode(bytes));
 }
-export function createHandler({fetcher=fetch,now=()=>Date.now()}={}){
+export function createHandler({fetcher=publicFetch,now=()=>Date.now()}={}){
  return async function handle(request,env){
   const origin=request.headers.get('origin'),path=new URL(request.url).pathname;
   if(origin&&origin!==ORIGIN)return json({error:'origin_denied'},403);
@@ -73,13 +96,25 @@ export function createHandler({fetcher=fetch,now=()=>Date.now()}={}){
    if(origin!==ORIGIN||path!=='/v1/session-comparison')return json({error:'not_found'},404,origin);
    return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'600','Vary':'Origin','Cache-Control':'no-store'}});
   }
-  if(path==='/health'&&request.method==='GET')return json({service:'learning-analytics',version:REPORT_VERSION,readOnly:true,authentication:'Firebase owner ID token'},200,origin);
+  if(path==='/health'&&request.method==='GET'){
+   const health={service:'learning-analytics',version:REPORT_VERSION,build:AUTH_BUILD,readOnly:true,authentication:'Firebase owner ID token'};
+   // Public deployment smoke test of Google's public signing keys only.
+   // No token or private Firestore data is requested.
+   if(new URL(request.url).searchParams.get('check')!=='signing-keys')return json(health,200,origin);
+   if(!configReady(env)||!env.RATE_LIMIT||typeof env.RATE_LIMIT.limit!=='function')return json({...health,signingKeysReady:false},503,origin);
+   try{
+    if(!(await env.RATE_LIMIT.limit({key:'analytics-public-key-health'})).success)return json({error:'rate_limited'},429,origin);
+    const keys=await signingKeys(fetcher,true);
+    await crypto.subtle.importKey('jwk',keys[0],{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+    return json({...health,signingKeysReady:true},200,origin);
+   }catch{return json({...health,signingKeysReady:false},503,origin)}
+  }
   if(path!=='/v1/session-comparison'||request.method!=='POST')return json({error:'not_found'},404,origin);
   const bearer=request.headers.get('authorization')||'';
   if(!bearer.startsWith('Bearer '))return json({error:'owner_sign_in_required'},401,origin);
   let input;try{input=comparisonRequest(await boundedBody(request),now())}catch{return json({error:'invalid_comparison',message:'Choose valid UTC windows, learner and course; maximum comparison span 31 days.'},400,origin)}
   const token=bearer.slice(7);let uid;
-  try{uid=await verifyOwner(token,env,{fetcher,now:now()})}catch{return json({error:'owner_sign_in_required'},401,origin)}
+  try{uid=await verifyOwner(token,env,{fetcher,now:now()})}catch(e){const failure=e instanceof AuthFailure?e:unavailable();return json({error:failure.code},failure.status,origin)}
   if(!env.RATE_LIMIT||typeof env.RATE_LIMIT.limit!=='function')return json({error:'service_unavailable'},503,origin);
   try{
    if(!(await env.RATE_LIMIT.limit({key:uid})).success)return json({error:'rate_limited'},429,origin);

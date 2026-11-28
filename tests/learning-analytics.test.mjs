@@ -91,3 +91,59 @@ test('client uses existing session and refuses mismatched report scope',async()=
  assert.doesNotMatch(comparisonMarkup({form,error:'<script>bad</script>'}),/<script>/);
  await assert.rejects(requestComparison({auth,learnerId:'adult',track:'unlocking',form,fetcher:async()=>Response.json({...report,learnerId:'sai'})}),/scope/);
 });
+
+test('a rotated signing key is fetched once without cache; verified owner still required',async()=>{
+ const signed=await token();let keys=0,reads=0;
+ const handler=createHandler({now:()=>now,fetcher:async(url,init)=>{
+  if(url.includes('/jwk/')){
+   keys++;if(keys===1)return Response.json({keys:[{...jwk,kid:'old-synthetic-key'}]});
+   assert.equal(init.cache,'no-store');return Response.json({keys:[jwk]});
+  }
+  reads++;return Response.json([]);
+ }});
+ const response=await handler(request(signed),env);
+ assert.equal(response.status,200);assert.equal(keys,2);assert.equal(reads,3);
+});
+test('signing-key outage and bad configuration are distinct from rejected sign-in',async()=>{
+ const signed=await token();let reads=0;
+ const handler=createHandler({now:()=>now,fetcher:async url=>{
+  if(url.includes('/jwk/'))return new Response(null,{status:503});reads++;throw Error('unexpected Firestore read');
+ }});
+ const failed=await handler(request(signed),env);
+ assert.equal(failed.status,503);assert.equal((await failed.json()).error,'auth_service_unavailable');
+ const config=await handler(request(signed),{...env,PARENT_UID:''});
+ assert.equal(config.status,503);assert.equal((await config.json()).error,'auth_configuration_unavailable');assert.equal(reads,0);
+});
+test('malformed and unknown-key tokens remain rejected with no Firestore reads',async()=>{
+ let keys=0,reads=0;
+ const handler=createHandler({now:()=>now,fetcher:async url=>{
+  if(url.includes('/jwk/')){keys++;return Response.json({keys:[{...jwk,kid:'another-key'}]})}
+  reads++;throw Error('unexpected');
+ }});
+ const invalid=await handler(request('abc.def.ghi'),env);assert.equal(invalid.status,401);assert.equal(keys,0);
+ const unknown=await handler(request(await token()),env);assert.equal(unknown.status,401);assert.equal(keys,2);assert.equal(reads,0);
+});
+test('public key health verifies real key format without accessing learner data',async()=>{
+ let keys=0;
+ const handler=createHandler({now:()=>now,fetcher:async(url,init)=>{
+  assert.match(url,/\/jwk\//);assert.equal(init.cache,'no-store');assert.equal(init.headers.Authorization,undefined);keys++;return Response.json({keys:[jwk]});
+ }});
+ const r=await handler(new Request('https://example.invalid/health?check=signing-keys'),env);
+ assert.equal(r.status,200);assert.equal((await r.json()).signingKeysReady,true);assert.equal(keys,1);
+});
+test('client refreshes a rejected token only once, reuses account and preserves scope',async()=>{
+ const refreshes=[],calls=[];const auth={currentUser:{getIdToken:async(force)=>{refreshes.push(force);return force?'synthetic-refreshed':'synthetic-cached'}}};
+ const form={baselineStart:'2026-11-27T19:28',baselineEnd:'2026-11-27T19:58',since:'2026-11-27T20:28',until:'2026-11-27T21:28',session:'first'};
+ const report=buildComparison(input,{answers,journey,progress});
+ const r=await requestComparison({auth,learnerId:'adult',track:'unlocking',form,fetcher:async(url,init)=>{
+  calls.push(init.headers.Authorization);assert.equal(JSON.parse(init.body).learnerId,'adult');
+  return calls.length===1?Response.json({error:'owner_sign_in_required'},{status:401}):Response.json(report);
+ }});
+ assert.deepEqual(refreshes,[false,true]);assert.deepEqual(calls,['Bearer synthetic-cached','Bearer synthetic-refreshed']);assert.equal(r.next.matchedWindow.exercises,4);
+ refreshes.length=0;calls.length=0;
+ await assert.rejects(requestComparison({auth,learnerId:'adult',track:'unlocking',form,fetcher:async()=>Response.json({error:'auth_service_unavailable'},{status:503})}),/temporarily unavailable/);
+ assert.deepEqual(refreshes,[false]);
+ refreshes.length=0;
+ await assert.rejects(requestComparison({auth,learnerId:'adult',track:'unlocking',form,fetcher:async()=>Response.json({error:'owner_sign_in_required'},{status:401})}),/even after refresh/);
+ assert.deepEqual(refreshes,[false,true]);
+});

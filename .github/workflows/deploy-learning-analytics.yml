@@ -54,7 +54,9 @@ jobs:
             if curl --fail --silent --show-error --max-time 15 "$url/health" > /tmp/learning-analytics-health.json; then break; fi
             sleep 5
           done
-          node --input-type=module -e "import fs from 'node:fs';const j=JSON.parse(fs.readFileSync('/tmp/learning-analytics-health.json'));if(j.service!=='learning-analytics'||j.version!=='1.0.0'||j.readOnly!==true)process.exit(1)"
+          node --input-type=module -e "import fs from 'node:fs';const j=JSON.parse(fs.readFileSync('/tmp/learning-analytics-health.json'));if(j.service!=='learning-analytics'||j.version!=='1.0.0'||j.build!=='20261128b'||j.readOnly!==true)process.exit(1)"
           test "$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$url/v1/session-comparison" -H 'Content-Type: application/json' --data '{}')" = 401
           test "$(curl --silent --show-error --max-time 15 -o /dev/null -w '%{http_code}' -X POST "$url/v1/session-comparison" -H 'Origin: https://example.invalid' --data '{}')" = 403
-          echo "PASS: API health and anonymous/cross-origin access denial; no private reads."
+          curl --fail --silent --show-error --max-time 30 "$url/health?check=signing-keys" > /tmp/learning-analytics-key-health.json
+          node --input-type=module -e "import fs from 'node:fs';const j=JSON.parse(fs.readFileSync('/tmp/learning-analytics-key-health.json'));if(j.signingKeysReady!==true||j.build!=='20261128b')process.exit(1)"
+          echo "PASS: API health, public signing-key readiness and anonymous/cross-origin access denial; no private reads."

@@ -11,12 +11,22 @@ export function defaultComparison(now=Date.now()){
 export async function requestComparison({auth,learnerId,track,form,fetcher=fetch}){
  const user=auth?.currentUser;
  if(!user||typeof user.getIdToken!=='function')throw Error('Sign in to your existing Firebase account first.');
- const token=await user.getIdToken();
- if(auth.currentUser!==user)throw Error('The active account changed.');
  const payload={appId:'next-french',learnerId,track,baselineStart:utc(form.baselineStart),baselineEnd:utc(form.baselineEnd),since:utc(form.since),until:utc(form.until),session:form.session};
- const response=await fetcher(URL,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)});
- const data=await response.json();
- if(!response.ok)throw Error(({owner_sign_in_required:'Your authorised Firebase session is required.',invalid_comparison:'Check UTC dates: baseline 1–120 minutes, followed by a search within 31 days.',rate_limited:'Too many requests. Try again in a minute.',scan_limit:'Saved history exceeds the safe scan limit. No partial report was produced.',read_denied:'Firebase rejected the scoped read.'})[data.error]||'The cloud report is unavailable. No missing data has been treated as zero.');
+ let response,data;
+ for(let attempt=0;attempt<2;attempt++){
+  // Reuse the existing Firebase identity. A rejected cached token is
+  // refreshed once by the SDK; never silently change account or sign out.
+  let token;
+  try{token=await user.getIdToken(attempt===1)}catch{throw Error('Your existing Firebase session could not be refreshed. Reopen Next and sign in with your usual method only if prompted.')}
+  if(auth.currentUser!==user)throw Error('The active account changed.');
+  response=await fetcher(URL,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},credentials:'omit',cache:'no-store',redirect:'error',body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)});
+  data=await response.json();
+  if(auth.currentUser!==user)throw Error('The active account changed.');
+  if(response.status===401&&data.error==='owner_sign_in_required'&&attempt===0)continue;
+  break;
+ }
+ if(!response.ok)throw Error(({owner_sign_in_required:'The analytics service rejected your existing Firebase session even after refresh. Your saved learning data has not been changed. Reopen Next and use your usual sign-in only if prompted.',auth_service_unavailable:'The analytics service cannot verify your sign-in because its authentication service is temporarily unavailable. You do not need to sign out.',auth_configuration_unavailable:'The analytics service authentication configuration is unavailable. Your app sign-in is unchanged.',invalid_comparison:'Check UTC dates: baseline 1–120 minutes, followed by a search within 31 days.',rate_limited:'Too many requests. Try again in a minute.',scan_limit:'Saved history exceeds the safe scan limit. No partial report was produced.',read_denied:'Firebase rejected the scoped read.'})[data.error]||'The cloud report is unavailable. No missing data has been treated as zero.');
+
  if(data.version!=='1.0.0'||data.appId!=='next-french'||data.learnerId!==learnerId||data.track!==track||!data.baseline||!Array.isArray(data.limitations))throw Error('Report scope did not match the request.');
  if(auth.currentUser!==user)throw Error('The active account changed.');
  return data;
