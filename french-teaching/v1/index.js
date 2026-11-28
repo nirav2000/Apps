@@ -21,6 +21,8 @@ import {createEvidenceStore} from '../../learning-evidence/v1/index.js';
 import {createFirestoreEvidenceCloud} from '../../learning-evidence/v1/firestore-cloud.js';
 import {defaultComparison,requestComparison,comparisonMarkup} from '../../learning-analytics/v1/client.js';
 import {readDiagnosticSource,buildDiagnostic,diagnosticMarkup} from './session-diagnostics.js';
+import {responsivePlan} from './responsive-practice.js';
+import {CHAT_MARKER,chatState,coverage,demoSample,importMessageSample,validSample,chooseChatMessage,chatFrenchMarkup,markChatMessage,chatVariants} from './chat-french.js';
 
 const APP_ID='next-french';
 const VOICE_KEY='next-french:preferred-voice';
@@ -173,10 +175,36 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   }
   function planAdaptive(status){
     if(!answerStore||!state.store)return null;
-    const plan=chooseAdaptivePlan({status,queue:revisions(),audits:audits(),evidence:state.store.getEntries(),sessionId:currentSession(),track:state.track});
+    const options={status,queue:revisions(),audits:audits(),evidence:state.store.getEntries(),sessionId:currentSession(),track:state.track};
+    const plan=responsivePlan(options)||chooseAdaptivePlan(options);
     if(!plan||plan.resume)return plan;
     if(!recordAttempt({ref:plan.id,activity:'Personal teaching',question:plan.en,expected:plan.fr,result:'signal',marker:'adaptive-plan-v1',reason:plan.reason,signal:{kind:'adaptive-plan',plan},context:{sessionId:plan.sessionId,track:plan.track,unitId:plan.unitId,position:plan.position}}))return null;
     return plan;
+  }
+  let chatFrench={current:null,feedback:null,error:''};
+  const chatSampleKey=()=> 'next-french:chat-french:sample:v1:'+state.store?.scope?.accountId+':adult';
+  function chatSample(){try{const s=JSON.parse(localStorage.getItem(chatSampleKey())||'null');return validSample(s)?s:null;}catch{return null;}}
+  function chatAllowed(){return !!state.store&&state.profile==='adult'&&state.page==='chat-french'&&state.context?.auth?.currentUser?.uid===state.context.ownerUid;}
+  function resetChatFrench(){chatFrench={current:null,feedback:null,error:''};}
+  function chatPage(){return chatAllowed()?chatFrenchMarkup({audits:audits(),sample:chatSample(),...chatFrench}):'<section class="ft-card"><h2>Adult French practice</h2><p>Select Adult to open this optional module.</p></section>';}
+  function nextChatFrench(){
+    if(!chatAllowed()||enforceBreak())return;
+    const last=chatFrench.current?.id||'';
+    chatFrench={...chatFrench,current:chooseChatMessage(audits(),chatSample()||demoSample(),last),feedback:null,error:''};
+    if(!chatFrench.current)chatFrench.error='No further new or due messages in this selection. Return tomorrow to check retention.';
+    render();focusTarget('#ft-chat-answer');
+  }
+  function answerChatFrench(value,model=false){
+    if(!chatAllowed()||!chatFrench.current||chatFrench.feedback||enforceBreak())return;
+    const m=chatFrench.current,answer=String(value||'');
+    if(!model&&!answer.trim())return;
+    const correct=!model&&markChatMessage(m,answer);
+    const context={track:'chat-french',unitId:'chat-french-messages',stepId:m.id,stage:'practice',kind:'write',fr:m.fr,en:m.en};
+    const ref='chat-french-v1:'+m.id+':'+id();
+    const row=model?{ref,activity:'French for ChatGPT',question:m.en,expected:m.fr,answer:null,result:'model',marker:CHAT_MARKER,support:'worked-example',targetLang:'fr',reason:'Requested a complete message model.',context}:exactAudit(answer,m.fr,correct,{ref,activity:'French for ChatGPT',question:m.en,marker:CHAT_MARKER,support:'none',targetLang:'fr',context});
+    row.accepted=chatVariants(m);
+    if(!recordAttempt(row))return;
+    chatFrench.feedback={answer:model?null:answer,correct,model};render();playAudio('correction',m.fr);focusTarget('[data-act="chat-french-next"]');
   }
   let importedWords=revisionImport(window.location.hash),revisionLookup='',patternReview=null,patternQuery='';
   let roadmap=roadmapSettings(),roadmapOpenUnit='',roadmapSignature='';
@@ -380,7 +408,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
       '<p class="ft-small">Timing uses only word-level aggregates from ordinary typing in answer fields, never a keystroke log. One slow word alone does not establish a difficulty.</p></section>';
   }
   function recordAttempt(audit){
-    try{if(!answerStore)throw Error('Answer history unavailable');answerStore.record({...audit,context:{...signalContext(state.page==='lesson'?guidedUI.current():null),...audit.context},...(audit.targetLang==='fr'&&pendingTyping.length?{typing:pendingTyping}:{})});if(audit.result!=='signal')logJourney('exercise-result',{activity:audit.activity||'',ref:audit.ref,outcome:audit.result,support:audit.support||''},false);queueSync();return true;}
+    try{if(!answerStore)throw Error('Answer history unavailable');answerStore.record({...audit,context:{...signalContext(state.page==='lesson'?guidedUI.current():null),...audit.context},...(audit.targetLang==='fr'&&pendingTyping.length?{typing:pendingTyping}:{})});if(audit.result!=='signal'&&audit.context?.track!=='chat-french')logJourney('exercise-result',{activity:audit.activity||'',ref:audit.ref,outcome:audit.result,support:audit.support||''},false);queueSync();return true;}
     catch(error){state.cloudStatus='Answer not saved: '+String(error.message||error)+' — please retry';updateStatus();return false;}
   }
   function record(raw){
@@ -392,11 +420,11 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   // The new lesson engine writes only additional evidence events to the
   // established Firebase parent/learner scope. Existing lesson records stay as-is.
   const guidedUI=createGuidedInterface({
-    getEntries:()=>state.store?.getEntries()||[],getAudits:audits,recordPolicy:({step,reason})=>logJourney('practice-policy',{activity:reason,ref:step.id,unitId:step.unitId,stage:step.stage},false),getTrack:()=>state.track,requestStart:unit=>assessmentUI.startUnit(unit),record,recordAttempt,speak,playAudio,waitForSpeech,cancelSpeech,refresh:render,focusTarget,getAdaptivePlans:unit=>adaptivePlans(audits(),unit),planAdaptive,signalContext,recordSignal,getDifficulties:revisions,resolveEnglish:resolveListeningEnglish,
+    getEntries:()=>state.store?.getEntries()||[],getAudits:audits,recordPolicy:({step,reason})=>logJourney('practice-policy',{activity:reason,ref:step.id,unitId:step.unitId,stage:step.stage},false),recordSelection:({step,reason})=>logJourney('question-selection',{activity:reason,ref:step.id,unitId:step.unitId,stage:step.stage},false),getTrack:()=>state.track,requestStart:unit=>assessmentUI.startUnit(unit),record,recordAttempt,speak,playAudio,waitForSpeech,cancelSpeech,refresh:render,focusTarget,getAdaptivePlans:unit=>adaptivePlans(audits(),unit),planAdaptive,signalContext,recordSignal,getDifficulties:revisions,resolveEnglish:resolveListeningEnglish,
     navigate:page=>{state.page=page;render();}
   });
   const assessmentUI=createAssessmentInterface({getEntries:()=>state.store?.getEntries()||[],getAudits:audits,getTrack:()=>state.track,record,recordAttempt,speak,playAudio,refresh:render,focusTarget,
-    navigate:page=>{guidedUI.leave();state.page=page;render();},startGuided:unit=>{const rest=breakForCourse();if(rest)showBreak(rest);else guidedUI.start(unit);},getRevisionItems:dailyRevisionItems,getPatternItems:duePatterns,getNextPatternReview:nextPatternReview,getSession:()=>readSession()||{},onRevision:()=>startRevision(true),onDailyPlan:plan=>logJourney('plan',{mode:plan.mode,activity:plan.label,unitId:plan.unitId||plan.due?.unitId||plan.item?.unitId||'',stage:plan.due?.stage||plan.step,count:plan.count||0}),onCheckComplete:unit=>updateSession({completedUnit:unit,oralDone:false,oralStatus:null}),onRecallComplete:()=>updateSession({recallDone:true}),onOralComplete:status=>updateSession({oralDone:true,oralStatus:status}),onOralDifficulty:item=>recordSignal(item.fr,'manual',item.fr,{english:item.en,targetKind:'phrase'}),onNewSession:newLearningSession});
+    navigate:page=>{guidedUI.leave();state.page=page;render();},startGuided:unit=>{const rest=breakForCourse();if(rest)showBreak(rest);else guidedUI.start(unit);},getRevisionItems:dailyRevisionItems,getPatternItems:duePatterns,getNextPatternReview:nextPatternReview,getSession:()=>readSession()||{},onRevision:()=>startRevision(true),onDailyPlan:plan=>logJourney('plan',{mode:plan.mode,activity:plan.item?.selectionReason||plan.label,unitId:plan.unitId||plan.due?.unitId||plan.item?.unitId||'',stage:plan.due?.stage||plan.step,count:plan.count||0}),onCheckComplete:unit=>updateSession({completedUnit:unit,oralDone:false,oralStatus:null}),onRecallComplete:()=>updateSession({recallDone:true}),onOralComplete:status=>updateSession({oralDone:true,oralStatus:status}),onOralDifficulty:item=>recordSignal(item.fr,'manual',item.fr,{english:item.en,targetKind:'phrase'}),onNewSession:newLearningSession});
   // The break belongs to the learner across French tracks and is anchored
   // to completion evidence. Safe dashboard/settings navigation remains open.
   const SAFE_BREAK_PAGES=new Set(['home','evidence','history','signals','settings','explore','journey']);
@@ -546,7 +574,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(!state.context?.auth?.currentUser)return;
     const {auth,db,firestore,ownerUid}=state.context;
     if(auth.currentUser.uid!==ownerUid){state.cloudStatus='Wrong account; no evidence will be mixed';return;}
-    resetAnalytics();state.profile=profile;state.track=preferredTrack(profile);journeyLast='';journeySession='';journeyWarning='';loadRoadmapSettings();revisionLookup='';patternReview=null;patternQuery='';revision=null;session=null;alertNotice='';typingSamples=new WeakMap();pendingTyping=[];
+    resetAnalytics();resetChatFrench();state.profile=profile;state.track=preferredTrack(profile);journeyLast='';journeySession='';journeyWarning='';loadRoadmapSettings();revisionLookup='';patternReview=null;patternQuery='';revision=null;session=null;alertNotice='';typingSamples=new WeakMap();pendingTyping=[];
     state.soundLastResult=null;state.soundQueue=[];state.soundQuestion=0;
     state.store=createEvidenceStore({appId:APP_ID,learnerId:profile,accountId:ownerUid});
     guidedUI.reset();assessmentUI.reset();
@@ -568,7 +596,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(importedWords.length)state.page='signals';else if(window.location.hash==='#roadmap'&&!breakForCourse()){roadmap={...roadmap,track:state.track,view:'language',scope:'now',languageQuery:''};state.page='roadmap';}
   }
   function nav(){
-    const tabs=[['home','Today'],['lesson',"Today's lesson"],['roadmap','Learning roadmap'],['evidence','Learning dashboard'],['history','Answer history'],['signals','Revision signals'],['patterns','Patterns & grammar'],['magic','Magic 10'],['alphabet','Alphabet'],
+    const tabs=[['home','Today'],['lesson',"Today's lesson"],...(state.profile==='adult'?[['chat-french','French for ChatGPT']]:[]),['roadmap','Learning roadmap'],['evidence','Learning dashboard'],['history','Answer history'],['signals','Revision signals'],['patterns','Patterns & grammar'],['magic','Magic 10'],['alphabet','Alphabet'],
       ['sounds','Sounds'],['knowledge','Knowledge grid'],['workshop','Sentence workshop'],
       ['practice','Sentence practice'],['review','Review'],['pronunciation','Speak'],['explore','Explore']];
     return '<nav class="ft-tabs" aria-label="French activities">'+tabs.map(([p,t])=>'<button type="button" data-page="'+p+'" class="'+(state.page===p||(p==='lesson'&&state.page==='assessment')||(p==='sounds'&&state.page==='sound-quiz')||(p==='alphabet'&&state.page==='alphabet-quiz')?'active':'')+'">'+t+'</button>').join('')+'</nav>';
@@ -618,6 +646,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     const active=state.context?.auth?.currentUser;
     const googleLinked=active?.providerData?.some(provider=>provider.providerId==='google.com')===true;
     return tracks()+'<div data-learning-path>'+assessmentUI.overview()+'</div>'+revisionOverview()+guidedUI.dashboard()+
+      (state.profile==='adult'?'<section class="ft-card"><p class="ft-eyebrow">OPTIONAL · PRACTICAL LANGUAGE</p><h2>French for ChatGPT</h2><p>Learn complete messages for your everyday chats. '+coverage(chatSample()||demoSample(),chatState(audits())).percent+'% demonstrated across '+(chatSample()?'your imported sample':'the starter catalogue')+'.</p><button type="button" data-page="chat-french">Practise complete messages →</button></section>':'')+
       '<section class="ft-hero ft-card"><p class="ft-eyebrow">REFERENCE &amp; FREE EXPLORATION</p><h2>Explore the words behind your lessons.</h2>'+
       '<p>Use the guided lessons as your default. The alphabet, sound library, bilingual passage and sentence workshop remain available for optional exploration.</p>'+
       '<div class="ft-actions"><button data-page="alphabet">Learn the alphabet</button><button data-page="sounds">Hear French sounds</button>'+
@@ -1018,7 +1047,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     return null;
   }
   function defaultAdvance(){
-    if(wordDialog||advancePending||!['lesson','assessment','practice','review','alphabet-quiz','sound-quiz','signals','patterns'].includes(state.page))return null;
+    if(wordDialog||advancePending||!['lesson','assessment','practice','review','alphabet-quiz','sound-quiz','signals','patterns','chat-french'].includes(state.page))return null;
     const task=el().querySelector('.ft-guided-shell,.ft-e-question,.ft-revision-task')||el();
     return [...task.querySelectorAll('[data-ft-advance]')].find(b=>!b.disabled&&!b.closest('[hidden]')&&b.getClientRects().length)||null;
   }
@@ -1031,7 +1060,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     const ready=!!state.store;
     el().innerHTML=top()+(state.loading?'<section class="ft-card">Checking your Firebase session…</section>':
       (!ready?login():nav()+'<div data-study-notice></div>'+
-      (state.page==='home'?overview():state.page==='explore'?explore():state.page==='evidence'?assessmentUI.dashboard()+'<section class="ft-card"><h2>Session journey</h2><p>Inspect the sequence of activities and Today-page changes.</p><button data-page="journey">Open session journey →</button></section>':state.page==='journey'?diagnosticMarkup(diagnosticAllowed()||!diagnostic.report?diagnostic:{busy:false,error:'Reload for the active learner.'})+comparisonMarkup(analytics.report&&(analytics.report.learnerId!==state.profile||analytics.report.track!==state.track)?{form:analytics.form}:analytics)+journeyPage(journeyRecorder?.rows()||[],state.track,journeyWarning,journeyRecorder?.pending()||[]):state.page==='roadmap'?roadmapRender():state.page==='history'?answerHistoryPage(historyRows(),historyFilter,historyLimit):state.page==='signals'?revisionPage():state.page==='patterns'?patternPage():state.page==='assessment'?assessmentUI.page():state.page==='settings'?settings():state.page==='lesson'?guidedUI.page():state.page==='magic'?guidedUI.reference():
+      (state.page==='home'?overview():state.page==='explore'?explore():state.page==='evidence'?assessmentUI.dashboard()+'<section class="ft-card"><h2>Session journey</h2><p>Inspect the sequence of activities and Today-page changes.</p><button data-page="journey">Open session journey →</button></section>':state.page==='journey'?diagnosticMarkup(diagnosticAllowed()||!diagnostic.report?diagnostic:{busy:false,error:'Reload for the active learner.'})+comparisonMarkup(analytics.report&&(analytics.report.learnerId!==state.profile||analytics.report.track!==state.track)?{form:analytics.form}:analytics)+journeyPage(journeyRecorder?.rows()||[],state.track,journeyWarning,journeyRecorder?.pending()||[]):state.page==='roadmap'?roadmapRender():state.page==='history'?answerHistoryPage(historyRows(),historyFilter,historyLimit):state.page==='signals'?revisionPage():state.page==='patterns'?patternPage():state.page==='assessment'?assessmentUI.page():state.page==='chat-french'?chatPage():state.page==='settings'?settings():state.page==='lesson'?guidedUI.page():state.page==='magic'?guidedUI.reference():
        state.page==='alphabet'?alphabet():state.page==='sounds'?sounds():state.page==='sound-quiz'?soundQuiz():state.page==='knowledge'?knowledge():
        state.page==='workshop'?workshop():state.page==='practice'||state.page==='review'?practice():state.page==='alphabet-quiz'?alphaQuiz():pronounce())+(explorePages.some(([p])=>state.page===p)||['alphabet-quiz','sound-quiz'].includes(state.page)?exploreNav():'')))+
       '<p class="ft-foot">Original lessons informed by Barry Smith, Jessica Lund’s published Michaela work, and general repeat-and-build principles described by Paul Noble. Not affiliated with or a reproduction of their courses. <a href="https://jlmfl.wordpress.com/2022/11/27/teaching-grammar-rote-vs-rules/">Lund on rote &amp; rules</a> · <a href="https://jlmfl.wordpress.com/2017/01/15/aides-memoire-1-cuddles/">CUDDLES</a></p>';
@@ -1169,6 +1198,8 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
   }
   function setPage(page){
     if(state.page==='journey'&&page!=='journey')resetDiagnostic();
+    if(state.page==='chat-french'&&page!=='chat-french')resetChatFrench();
+    if(page==='chat-french'&&state.profile!=='adult')return;
     if(!state.store){render();return;}
     if(!SAFE_BREAK_PAGES.has(page)&&enforceBreak())return;
     cancelPendingAdvance();patternReview=null;
@@ -1211,7 +1242,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(code==='auth/requires-recent-login')return 'For security, sign in again with your Firebase password before linking Google.';
     return String(error?.message||error);
   }
-  function changeTrack(track){if(!validTrack(track)||track===state.track||!state.store)return;if(enforceBreak())return;resetAnalytics();cancelPendingAdvance();guidedUI.reset();assessmentUI.reset();revision=null;patternReview=null;patternQuery='';session=null;revisionLookup='';state.track=track;try{localStorage.setItem('next-french:track:'+state.profile,track);}catch{}state.page='home';render();}
+  function changeTrack(track){if(!validTrack(track)||track===state.track||!state.store)return;if(enforceBreak())return;resetAnalytics();resetChatFrench();cancelPendingAdvance();guidedUI.reset();assessmentUI.reset();revision=null;patternReview=null;patternQuery='';session=null;revisionLookup='';state.track=track;try{localStorage.setItem('next-french:track:'+state.profile,track);}catch{}state.page='home';render();}
   async function onClick(e){
     journeyClick(e);
     const rest=breakForCourse();
@@ -1246,6 +1277,16 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(guidedTarget&&guidedUI.click(guidedTarget)){if(e.detail>0&&guidedTarget.dataset.gact==='speak')focusDefaultAdvance();return;}
     const b=e.target.closest('[data-act],[data-page],[data-letter],[data-say],[data-word],[data-sound-group],[data-sound-play],[data-sound-compare],[data-sound-sentence],[data-sound-answer],[data-cuddle-word]');
     if(!b)return;
+    if(b.dataset.act?.startsWith('chat-french-')){
+      if(!chatAllowed())return;
+      const action=b.dataset.act;
+      if(action==='chat-french-start')nextChatFrench();
+      else if(action==='chat-french-next')await afterSpeech(b,nextChatFrench);
+      else if(action==='chat-french-model')answerChatFrench('',true);
+      else if(action==='chat-french-hear'&&chatFrench.feedback&&chatFrench.current)playAudio('correction',chatFrench.current.fr);
+      else if(action==='chat-french-clear'){try{localStorage.removeItem(chatSampleKey());resetChatFrench();}catch{chatFrench.error='Sample storage is unavailable.';}render();}
+      return;
+    }
     if(b.dataset.act==='diagnostics-load'){await loadDiagnostic();return;}
     if(b.dataset.act==='diagnostics-copy'){
       if(!diagnosticAllowed())return;
@@ -1525,6 +1566,15 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
     if(e.target.id==='ft-analytics-compare'){e.preventDefault();if(state.store&&state.page==='journey'){const fields=new FormData(e.target);await compareCloud(Object.fromEntries(['baselineStart','baselineEnd','since','until','session'].map(k=>[k,String(fields.get(k)||'')])));}return;}
     if(state.store&&e.target.id&&!/login|reset|password/i.test(e.target.id))logJourney('submit',{form:e.target.id});
     if(!['ft-revision-add','ft-revision-lookup','ft-login','ft-login-form','ft-reset-form'].includes(e.target.id)&&breakForCourse()){e.preventDefault();enforceBreak();return;}
+    if(e.target.id==='ft-chat-french-import'){
+      e.preventDefault();if(!chatAllowed())return;
+      try{const sample=importMessageSample(e.target.querySelector('[name="sample"]')?.value||'');localStorage.setItem(chatSampleKey(),JSON.stringify(sample));resetChatFrench();}
+      catch(error){chatFrench.error=String(error.message||'Could not save sample');}
+      render();return;
+    }
+    if(e.target.id==='ft-chat-french-answer'){
+      e.preventDefault();if(chatAllowed())answerChatFrench(e.target.querySelector('[name="answer"]')?.value||'');return;
+    }
     if(e.target.id==='ft-language-search'&&state.page==='roadmap'){e.preventDefault();roadmap=roadmapSettings({...roadmap,languageQuery:e.target.querySelector('[name="query"]')?.value||''});saveRoadmapSettings();render();el().querySelector('.ft-language-list-head')?.scrollIntoView({block:'start'});return;}
     if(e.target.id==='ft-roadmap-search'&&state.page==='roadmap'){e.preventDefault();roadmap=roadmapSettings({...roadmap,query:e.target.querySelector('[name="query"]')?.value||''});roadmapOpenUnit='';saveRoadmapSettings();render();return;}
     if(e.target.id==='ft-pattern-search'){

@@ -64,8 +64,8 @@ export function diagnosticSessions(source){
  return [...by.values()].filter(s=>s.exercises>0).sort((a,b)=>b.first-a.first);
 }
 const summary=s=>({startedAt:iso(s.first),lastRecordedAt:iso(s.last),exercises:s.exercises});
-const CONTEXT='unitId stepId stage kind structure fr en position listeningMode listeningHelp listeningAssisted listeningRebuild typingSlip patternId patternContentVersion patternQuestion patternExample guidedIntro questionMode providedVocabulary measure oralSelfReport targetKind target revisionIndex';
-const SIGNAL='kind word sentence english targetKind structure correct mode listeningHelp target planId outcome support sourceUnitId policyVersion newContext';
+const CONTEXT='unitId stepId stage kind structure fr en position listeningMode listeningHelp listeningAssisted listeningRebuild typingSlip patternId patternContentVersion patternQuestion patternExample guidedIntro questionMode providedVocabulary measure oralSelfReport targetKind target revisionIndex liveRecall selectionReason policyVersion focusTarget originalFrench sourceRef';
+const SIGNAL='kind word sentence english targetKind structure correct mode listeningHelp target planId outcome support sourceUnitId policyVersion newContext anchorStepId';
 const PLAN='id unitId sourceUnitId track position key target targetKind structure mode fr en reason priority plannedAt policyVersion newContext';
 const JOURNEY_FIELDS='type page sequence activity card ref unitId stage outcome support mode count form visibility attempted';
 const CARD_FIELDS='kind title mode next description';

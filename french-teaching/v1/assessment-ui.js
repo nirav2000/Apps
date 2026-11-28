@@ -1,3 +1,4 @@
+import {focusedAssessmentItem,responsiveRecallItem,attemptedOptionalRefs} from './responsive-practice.js';
 import {ALL_UNITS,unitsForTrack,lessonRows,guidedStatus,guidedLesson} from './guided-lessons.js';
 import {STAGES,assessmentStats,baselineFor,pendingChecks,pendingRepairs,repairRef,nextCheckDate,markAssessment,ERROR_TIPS,availableExperiment,experimentStats,experimentDeck,assessmentDeck,teachingFinishedAt,assessmentComparison,checkResult} from './assessment.js';
 import {exactAudit} from './answer-history.js';
@@ -128,7 +129,15 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
   };
   const dailyPlan=()=>{
     const es=entries(),now=Date.now(),session=getSession(),rest=activeRest(es,now,null);
-    const checks=prioritizedChecks(es,now,getTrack()),adaptive=extraRecall(es,now,getTrack())[0],repair=pendingRepairs(es,now,getTrack())[0];
+    const checks=prioritizedChecks(es,now,getTrack()),unlocking=getTrack()==='unlocking',audits=getAudits();
+    // Protected checks are never shortened. Optional repairs and extra recall
+    // share one small budget before new teaching, instead of draining history.
+    const attempted=attemptedOptionalRefs(audits,session.id);
+    const budget=unlocking?Math.max(0,3-attempted.size):Infinity;
+    const repairs=budget>0?pendingRepairs(es,now,getTrack()).filter(x=>!unlocking||!attempted.has(repairRef(x))):[];
+    const repair=repairs.length?(unlocking?focusedAssessmentItem(repairs[0],audits,es):repairs[0]):null;
+    const extras=budget>0&&(!unlocking||!repair)?extraRecall(es,now,getTrack()).filter(x=>!unlocking||!attempted.has(x.ref+':adaptive-recall')):[];
+    const adaptive=unlocking?extras.map(x=>responsiveRecallItem(x,audits,es,now)).find(Boolean):extras[0];
     const revisionCount=getRevisionItems().length,patternCount=getPatternItems().length;
     const guided=unitsForTrack(getTrack()).map(u=>guidedStatus(u.id,es,now));
     const next=guided.find(x=>x.mode==='resume')||guided.find(x=>x.mode==='new');
@@ -157,7 +166,7 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
       const d=plan.due,item=d.items.find(x=>!x.row);
       pick('check',item,{unitId:d.unitId,stage:d.stage,anchor:d.anchor});
     }else if(plan.mode==='guided'||plan.mode==='break')startGuided(plan.unitId);
-    else if(plan.mode==='repair'||plan.mode==='adaptive')pick(plan.mode,plan.item);
+    else if(plan.mode==='repair'||plan.mode==='adaptive')pick(plan.mode,plan.item,{unitId:plan.item.unitId,stage:plan.mode,anchor:null});
     else if(plan.mode==='revision')onRevision();
     else if(plan.mode==='oral')startOral(true);
     else if(plan.mode==='complete'&&plan.hasMore){onNewSession();startDaily();}
@@ -203,14 +212,14 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
       const deck=state.mode==='check'?assessmentDeck(state.unitId,state.stage):[];
       const progress=state.mode==='check'?deck.filter(x=>firstByRef(entries()).has(x.ref)).length:null;
       return '<section class="ft-card ft-e-question"><p class="ft-eyebrow">'+h(title)+(progress==null?'':' · '+Math.min(progress+1,deck.length)+'/'+deck.length)+'</p><h2>Answer in French</h2><p class="ft-e-prompt">'+h(item.en)+'</p>'+
-        '<p class="ft-small">'+(baseline?'This checks what you already know; it is not a grade.':state.mode==='adaptive'?'Recall the repaired phrase without a model.':'First answer only. No hints, dictionary or corrections until the check is finished.')+'</p>'+
+        '<p class="ft-small">'+(baseline?'This checks what you already know; it is not a grade.':state.mode==='adaptive'?'Recall the selected expression without a model. This is extra practice, not a scheduled assessment.':'First answer only. No hints, dictionary or corrections until the check is finished.')+'</p>'+
         '<form id="ft-e-form"><label for="ft-e-answer">Your French</label><input id="ft-e-answer" name="answer" '+inputs+' required><div class="ft-actions"><button type="submit" class="ft-primary">Submit answer</button>'+btn('unknown',"I don't know")+'</div></form>'+((baseline&&ALL_UNITS.find(u=>u.id===state.unitId)?.incremental)?btn('skip-baseline','Start teaching without a baseline'):'')+pauseButton()+'</section>';
     }
     if(state.mode==='repair'){
       return '<section class="ft-card ft-e-question"><p class="ft-eyebrow">TARGETED REPAIR</p><h2>'+h(labels[item.error]||'Phrase construction')+'</h2><p>'+h(ERROR_TIPS[item.error]||ERROR_TIPS.chunk)+'</p><p class="ft-e-prompt">'+h(item.en)+'</p>'+
         (state.feedback==='cover'?'<form id="ft-e-form"><label for="ft-e-answer">Now rebuild without the model</label><input id="ft-e-answer" name="answer" '+inputs+' required><button type="submit" class="ft-primary">Check</button></form>'+btn('model','Show model again'):
           state.feedback==='correct'?comparison(item)+'<p role="status">Correct. Compare your answer with the model. Another unaided practice is due tomorrow.</p>'+btn('daily','Continue',true):
-          (state.feedback==='wrong'?comparison(item)+'<p role="status">Not quite. Compare the highlighted words, then try again.</p>':'<p class="ft-e-prompt" lang="fr">'+spokenWords(item.fr)+'</p>')+'<div class="ft-actions">'+btn('speak','▶ Listen and repeat')+btn('cover','Cover and reconstruct',true)+'</div>')+pauseButton()+'</section>';
+          (state.feedback==='wrong'?comparison(item)+'<p role="status">Not quite. Compare the highlighted words, then try again.</p>'+(getTrack()==='unlocking'?btn('daily','Revisit later · continue learning'):''):'<p class="ft-e-prompt" lang="fr">'+spokenWords(item.fr)+'</p>')+'<div class="ft-actions">'+btn('speak','▶ Listen and repeat')+btn('cover','Cover and reconstruct',true)+'</div>')+pauseButton()+'</section>';
     }
     if(state.mode==='experiment'){
       return '<section class="ft-card ft-e-question"><p class="ft-eyebrow">OPTIONAL TEACHING EXPERIMENT</p><h2>'+h(item.arm==='audio'?'Listen to the model':'Read the model')+'</h2><p class="ft-e-prompt">'+h(item.en)+'</p>'+
@@ -228,7 +237,7 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
   };
   const logAnswer=(value,item,r,ref,group='',support='none')=>{
     const compared=assessmentComparison(value,item);
-    const audit=exactAudit(value,item.fr,r.correct,{ref,activity:(ALL_UNITS.find(u=>u.id===item.unitId)?.name||'French')+' · '+(STAGES.find(s=>s.id===state.stage)?.label||state.mode),question:item.en,support,checkGroup:group,targetLang:'fr',context:{unitId:item.unitId||state.unitId||'',stage:state.stage||state.mode,kind:'write',structure:item.id||'',fr:item.fr,en:item.en},
+    const audit=exactAudit(value,item.fr,r.correct,{ref,activity:(ALL_UNITS.find(u=>u.id===item.unitId)?.name||'French')+' · '+(state.mode==='adaptive'?'Adaptive recall':state.mode==='repair'?'Targeted repair':STAGES.find(s=>s.id===state.stage)?.label||state.mode),question:item.en,support,checkGroup:group,targetLang:'fr',context:{unitId:item.unitId||state.unitId||'',stage:state.stage||state.mode,kind:'write',structure:item.id||'',fr:item.fr,en:item.en,...(item.selectionReason?{selectionReason:item.selectionReason,focusTarget:item.focusTarget||'',originalFrench:item.originalFrench||'',sourceRef:item.ref}: {})},
       normalize:x=>assessmentComparison(x,item).got,marker:'assessment-v1',reason:r.error?'Recorded category: '+r.error+'.':''});
     audit.accepted=compared.variants;
     return recordAttempt(audit);
@@ -264,7 +273,7 @@ export function createAssessmentInterface({getEntries,getAudits=()=>[],getTrack=
     if(result.error&&!adaptive)record({concept:item.concept,phase:'practice',support:'unknown',sourceRef:sourceRef+':error:'+result.error});
     if(adaptive){
       state.mode='done';state.submittedAnswer=value;state.answerResult=result.correct?'correct':value.trim()?'incorrect':'revealed';
-      state.feedback=result.correct?'Correct. Your repaired phrase was recalled independently.':'Not recalled yet. Compare the model and try again at the next scheduled check.';refresh();playAudio('correction',item.fr);focusTarget('[data-eact="daily"]');return;
+      state.feedback=result.correct?'Correct. You recalled the selected expression independently.':'Not recalled yet. Compare the model. This does not count as mastery.';refresh();playAudio('correction',item.fr);focusTarget('[data-eact="daily"]');return;
     }
     const current=stage==='baseline'?baselineFor(state.unitId,entries()):prioritizedChecks(entries(),Date.now(),getTrack()).find(x=>x.unitId===state.unitId&&x.stage===stage);
     if(current){pick('check',current.items.find(x=>!x.row),{unitId:current.unitId,stage,anchor:current.anchor});return;}

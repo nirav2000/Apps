@@ -23,7 +23,8 @@ const words=s=>s?s.split(/\s+/).length:0;
 const isExercise=a=>['correct','incorrect','unknown','revealed','model'].includes(a.result);
 const activity=a=>{
  const c=a.context||{},ref=String(a.ref||'');
- if(c.stage==='adaptive'||ref.startsWith('adaptive-v1:')||a.signal?.adaptive)return 'adaptive';
+ if(c.stage==='adaptive'||ref.startsWith('adaptive-v1:')||ref.endsWith(':adaptive-recall')||a.signal?.adaptive)return 'adaptive';
+ if(c.stage==='repair'||ref.endsWith(':repair:complete')||ref.endsWith(':supported-rebuild'))return 'repair';
  if(c.kind==='model'||c.kind==='workshop'||a.result==='model'||a.marker==='unscored')return 'oralOrModel';
  if(a.marker==='revision-v1')return 'personalRevision';
  if(ref.startsWith('assess-v1:'))return 'assessment';
@@ -69,7 +70,7 @@ function measure(exercises,plans,journey,progress,start,end,sid=null){
  const answers=exercises.filter(a=>inside(a.at,start,end)&&(!sid||a.context?.sessionId===sid));
  const planRows=plans.filter(a=>inside(a.at,start,end)&&(!sid||a.signal?.plan?.sessionId===sid||a.context?.sessionId===sid));
  const path=journey.filter(j=>inside(j.at,start,end)&&(!sid||j.sessionId===sid));
- const activityCounts={adaptive:0,oralOrModel:0,personalRevision:0,assessment:0,guided:0,other:0};
+ const activityCounts={adaptive:0,oralOrModel:0,personalRevision:0,assessment:0,repair:0,guided:0,other:0};
  const outcomes={correct:0,incorrect:0,unknown:0,revealed:0,model:0};
  const french=[],multi=[],recent=[],counts=new Map(),refs=new Set();
  let same=0,near=0,related=0,family=0,specific=0,attempts=0,correct=0,delayedAttempts=0,delayedCorrect=0;
@@ -90,7 +91,7 @@ function measure(exercises,plans,journey,progress,start,end,sid=null){
    const key=String(a.context?.sessionId||'')+'|'+String(a.ref||a.id);
    if(!refs.has(key)){
     refs.add(key);attempts++;if(a.result==='correct')correct++;
-    if(/^(?:day[137]|day28|review-[137])$/.test(a.context?.stage||'')){delayedAttempts++;if(a.result==='correct')delayedCorrect++;}
+    if(/^(?:day[137]|day28|review-[137])$/.test(a.context?.stage||'')&&!String(a.ref||'').endsWith(':adaptive-recall')&&!String(a.ref||'').endsWith(':repair:complete')){delayedAttempts++;if(a.result==='correct')delayedCorrect++;}
    }
   }
  }
@@ -99,8 +100,8 @@ function measure(exercises,plans,journey,progress,start,end,sid=null){
  const unitCounts=new Map();
  for(const p of completed){progressCounts[p.category]++;unitCounts.set(p.unit,(unitCounts.get(p.unit)||0)+1)}
  const validPlans=planRows.map(a=>a.signal.plan),targets=new Set(validPlans.map(p=>practiceKey(p.target||'')).filter(Boolean));
- const versions={legacy:0,v2:0,other:0};
- for(const p of validPlans)versions[p.policyVersion===2?'v2':p.policyVersion==null?'legacy':'other']++;
+ const versions={legacy:0,v2:0,v3:0,other:0};
+ for(const p of validPlans)versions[p.policyVersion===3?'v3':p.policyVersion===2?'v2':p.policyVersion==null?'legacy':'other']++;
  return {window:{start:iso(start),end:iso(end),minutes:Math.round((end-start)/MIN*10)/10},
   exercises:answers.length,frenchPrompts:french.length,distinctFrenchPrompts:counts.size,multiwordPrompts:multi.length,
   exactRepeatOccurrences:same,exactRepeatPercent:pct(same,french.length),similarMultiwordOccurrences:near,similarMultiwordPercent:pct(near,multi.length),

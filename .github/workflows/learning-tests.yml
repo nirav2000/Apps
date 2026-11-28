@@ -15,6 +15,8 @@ on:
       - 'tests/french-curriculum.test.mjs'
       - 'tests/french-study-timing.test.mjs'
       - 'tests/french-learning-path.test.mjs'
+      - 'tests/french-responsive-practice.test.mjs'
+      - 'tests/french-chat-messages.test.mjs'
       - 'learning-sync/**'
       - 'tests/learning.test.mjs'
       - 'tests/learning-evidence.test.mjs'
@@ -56,6 +58,8 @@ jobs:
       - run: node --check french-teaching/v1/dictionary.js
       - run: node --check french-teaching/v1/index.js
       - run: node --check french-teaching/v1/session-diagnostics.js
+      - run: node --check french-teaching/v1/responsive-practice.js
+      - run: node --check french-teaching/v1/chat-french.js
       - run: node --check french-teaching/v1/auth-context.js
       - run: node --check french-teaching/v1/magic10.js
       - run: node --check french-teaching/v1/guided-lessons.js
@@ -63,4 +67,4 @@ jobs:
       - run: node --check learning-evidence/v1/assessment.js
       - run: node --check french-teaching/v1/assessment.js
       - run: node --check french-teaching/v1/assessment-ui.js
-      - run: node --test tests/learning.test.mjs tests/learning-sync.test.mjs tests/learning-evidence.test.mjs tests/french-course.test.mjs tests/french-extensions.test.mjs tests/french-dictionary.test.mjs tests/french-auth-context.test.mjs tests/french-guided.test.mjs tests/french-assessment.test.mjs tests/french-curriculum.test.mjs tests/french-study-timing.test.mjs tests/french-learning-path.test.mjs tests/french-expansion.test.mjs tests/french-practice-manager.test.mjs tests/french-journey.test.mjs tests/french-session-diagnostics.test.mjs
+      - run: node --test tests/learning.test.mjs tests/learning-sync.test.mjs tests/learning-evidence.test.mjs tests/french-course.test.mjs tests/french-extensions.test.mjs tests/french-dictionary.test.mjs tests/french-auth-context.test.mjs tests/french-guided.test.mjs tests/french-assessment.test.mjs tests/french-curriculum.test.mjs tests/french-study-timing.test.mjs tests/french-learning-path.test.mjs tests/french-expansion.test.mjs tests/french-practice-manager.test.mjs tests/french-journey.test.mjs tests/french-session-diagnostics.test.mjs tests/french-responsive-practice.test.mjs tests/french-chat-messages.test.mjs

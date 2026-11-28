@@ -2,6 +2,7 @@
 // Repeated phrases and gradual fading are original content informed by
 // Michaela teacher descriptions and general Paul Noble teaching principles.
 // No publisher text, recordings or proprietary course scripts are reproduced.
+import {responsiveCoreStep} from './responsive-practice.js';
 import {MAGIC10_VERBS,magicTenFor,magicTenUnitHints} from './magic10.js';
 import {
   ALL_UNITS,unitsForTrack,guidedLesson,guidedStatus,guidedTeachingRef,
@@ -281,7 +282,7 @@ export function answerComparison({answer='',expected,result,lang='fr',replay=''}
     '<p lang="'+html(lang)+'" class="ft-answer-value">' +content(expected,right)+'</p>'+replay+'</div></div>'+
     (detail?'<p class="ft-answer-detail" role="status">'+html(detail)+'</p>':'')+'</div>';
 }
-export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=()=>{},getTrack=()=> 'michaela',requestStart,record,recordAttempt=()=>true,speak,playAudio=(event,text,lang)=>speak(learningAudioText(event,text),lang),waitForSpeech=()=>Promise.resolve(),cancelSpeech=()=>{},refresh,navigate,focusTarget=()=>{},getAdaptivePlans=()=>[],planAdaptive=()=>null,signalContext=()=>({}),recordSignal=()=>true,getDifficulties=()=>[],resolveEnglish=(fr,en)=>verifiedListeningEnglish(en)}){
+export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=()=>{},recordSelection=()=>{},getTrack=()=> 'michaela',requestStart,record,recordAttempt=()=>true,speak,playAudio=(event,text,lang)=>speak(learningAudioText(event,text),lang),waitForSpeech=()=>Promise.resolve(),cancelSpeech=()=>{},refresh,navigate,focusTarget=()=>{},getAdaptivePlans=()=>[],planAdaptive=()=>null,signalContext=()=>({}),recordSignal=()=>true,getDifficulties=()=>[],resolveEnglish=(fr,en)=>verifiedListeningEnglish(en)}){
   if(typeof getEntries!=='function'||typeof record!=='function'||typeof speak!=='function'||typeof refresh!=='function')
     throw Error('Guided lessons require evidence and speech adapters');
   const state={
@@ -308,12 +309,14 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
       const next=currentStatus();if(next.next?.id===step.id)break;status=next;
     }
     if(!status.next)return null;
-    const plan=planAdaptive(status);if(plan)return adaptiveStep(plan);
+    const plan=planAdaptive(status);if(plan){const step=adaptiveStep(plan);recordSelection({step,reason:plan.reason});return step;}
     if(status.unit.incremental&&status.next.unlockAction==='introduce'){
       const candidates=unitsForTrack(getTrack()).flatMap(u=>guidedLesson(u.id).steps);
       return familiarIntro(status.next,candidates,evidence(),ledger);
     }
-    return status.next;
+    const step=responsiveCoreStep(status.next,status,evidence(),getAudits());
+    if(step.liveRecall)recordSelection({step,reason:step.selectionReason});
+    return step;
   };
   const hintRef=step=>step.id+':hint';
   const mixState=step=>{
@@ -422,7 +425,7 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
     const assisted=state.hint||state.listeningLevel||has(evidence(),hintRef(step))||state.revealed||state.wrong;
     const support=state.revealed||extraSupport==='worked-example'?'worked-example':
       assisted?'small-prompt':
-      step.stage==='guided'||step.stage==='repair'?'small-prompt':'none';
+      (step.stage==='guided'&&!step.liveRecall)||step.stage==='repair'?'small-prompt':'none';
     let phase=guidedFirstAttemptPhase(step,evidence(),status.taughtAt);
     if(phase==='transfer'&&support!=='none')phase='practice';
     record({concept:step.concept,phase,novel:phase==='transfer'&&step.novel===true,
@@ -610,10 +613,11 @@ export function createGuidedInterface({getEntries,getAudits=()=>[],recordPolicy=
   };
   const logGuided=(step,answer,correct,{reveal=false,model=false}={})=>{
     const expected=step.kind==='listen'||step.unlockAction==='reverse'?step.en:step.fr;
-    const support=reveal||model?'worked-example':state.hint||state.listeningLevel||state.wrong||step.stage==='guided'||step.stage==='repair'?'small-prompt':'none';
+    const support=reveal||model?'worked-example':state.hint||state.listeningLevel||state.wrong||(step.stage==='guided'&&!step.liveRecall)||step.stage==='repair'?'small-prompt':'none';
     const info={ref:model?step.id+':complete':step.id+':first',activity:ALL_UNITS.find(u=>u.id===step.unitId)?.name+' · '+step.stage,
-      context:{...signalContext(step),unitId:step.unitId,stage:step.stage,kind:step.kind,structure:step.structure||'',fr:step.fr,en:step.en,...(isListening(step)?{listeningMode:step.kind==='listen'?'meaning':'dictation',listeningHelp:listenHints(step),listeningAssisted:listenSupported()||reveal}: {})},
+      context:{...signalContext(step),unitId:step.unitId,stage:step.stage,kind:step.kind,structure:step.structure||'',fr:step.fr,en:step.en,...(step.liveRecall?{liveRecall:true,selectionReason:step.selectionReason}:{}),...(isListening(step)?{listeningMode:step.kind==='listen'?'meaning':'dictation',listeningHelp:listenHints(step),listeningAssisted:listenSupported()||reveal}: {})},
       question:step.unlockAction==='reverse'?step.fr:step.kind==='listen'?'Listen: '+step.fr:step.kind==='transcribe'?'Dictation: '+step.fr:step.en,support,targetLang:step.kind==='listen'||step.unlockAction==='reverse'?'en':isChoice(step)?'choice':'fr'};
+    if(step.adaptivePlan){info.context.selectionReason=step.adaptivePlan.reason;info.context.policyVersion=step.adaptivePlan.policyVersion||0;}
     if(step.adaptivePlan)info.signal=adaptiveOutcome(step.adaptivePlan,{correct,reveal,model,support,answer});
     if(reveal||model)return recordAttempt({...info,answer,expected,result:model?'model':'revealed',reason:model?'Oral repetition, not automatically marked.':'Model revealed; not an independent success.',marker:'unscored'});
     const custom=step.track&&step.track!=='michaela'&&!isChoice(step);

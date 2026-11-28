@@ -1,0 +1,36 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const browser=await chromium.launch({headless:true}),page=await browser.newPage({viewport:{width:390,height:844}});
+const errors=[];page.on('pageerror',e=>errors.push(e.message));
+try{
+ await page.goto('http://127.0.0.1:8898/tests/french-browser-harness.html');
+ await page.locator('.ft-tabs').waitFor();
+ await page.locator('.ft-tabs [data-page="chat-french"]').click();
+ await page.locator('#ft-chat-sample').fill('Continue.\nContinue.\nTry again.\nUnknown request.');
+ await page.locator('#ft-chat-french-import button').click();
+ assert.match(await page.locator('main').innerText(),/3 of 4 imported messages/);
+ assert.match(await page.locator('main').innerText(),/0\/4 complete messages/);
+ await page.locator('[data-act="chat-french-start"]').click();
+ assert.equal(await page.locator('.ft-e-prompt').innerText(),'Continue.');
+ await page.locator('#ft-chat-answer').fill('Continue.');
+ await page.locator('#ft-chat-french-answer button').click();
+ assert.match(await page.locator('main').innerText(),/2\/4 complete messages/);
+ assert.match(await page.locator('main').innerText(),/Correct, without help/);
+ await page.locator('[data-act="chat-french-next"]').click();
+ await page.locator('#ft-chat-answer').waitFor();
+ assert.equal(await page.locator('.ft-e-prompt').innerText(),'Try again.');
+ await page.locator('[data-act="chat-french-model"]').click();
+ assert.match(await page.locator('main').innerText(),/2\/4 complete messages/);
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('next-french:chat-french:sample:v1:test-owner:adult')));
+ assert.deepEqual(saved,[['continue'],['continue'],['again'],null]);
+ const history=await page.evaluate(()=>JSON.parse(localStorage.getItem('next-french-answers-v1:test-owner:adult')));
+ assert.equal(history.filter(x=>x.answerAudit.marker==='chat-french-v1').length,2);
+ assert.ok(history.every(x=>x.answerAudit.marker!=='chat-french-v1'||x.answerAudit.context.track==='chat-french'));
+ await page.reload();await page.locator('.ft-tabs').waitFor();
+ await page.locator('.ft-tabs [data-page="chat-french"]').click();assert.match(await page.locator('main').innerText(),/2\/4 complete messages/);
+ const dims=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:document.documentElement.clientWidth}));assert.ok(dims.w<=dims.v+2);
+ await page.locator('[data-profile]').selectOption('sai');await page.locator('.ft-unified-path').waitFor();
+ assert.equal(await page.locator('[data-page="chat-french"]').count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('French for ChatGPT: whole-message recall, frequency-weighted sample, model not scored, reload, mobile and adult-only scope');
+}finally{await browser.close();}
