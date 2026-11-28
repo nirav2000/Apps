@@ -1,7 +1,11 @@
 // Dedicated owner-authenticated read-only endpoint; no administrator credential.
 import {APP_ADAPTERS,comparisonRequest,buildComparison,REPORT_VERSION} from './report.js';
 const ORIGIN='https://nirav2000.github.io',PROJECT='kk-syllabus',PAGE=400,MAX_PAGES=10;
-const JWKS='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+// Both public JWK endpoints are documented by Google. The metadata path
+// avoids relying on a redirect from the legacy URL.
+const JWKS='https://www.googleapis.com/service_accounts/v1/metadata/jwk/securetoken@system.gserviceaccount.com';
+const LEGACY_JWKS='https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const keyEndpoints=[JWKS,LEGACY_JWKS];
 const json=(data,status=200,origin=null)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Vary':'Origin',...(origin===ORIGIN?{'Access-Control-Allow-Origin':ORIGIN}:{})}});
 const decode=x=>Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-x.length%4)%4)),c=>c.charCodeAt(0));
 const parse=x=>JSON.parse(new TextDecoder().decode(decode(x)));
@@ -12,23 +16,27 @@ const unavailable=()=>new AuthFailure('auth_service_unavailable',503);
 const rejected=()=>new AuthFailure('owner_sign_in_required',401);
 const publicFetch=(...args)=>fetch(...args);
 const configReady=env=>typeof env.PARENT_UID==='string'&&!!env.PARENT_UID&&env.FIREBASE_PROJECT_ID===PROJECT;
-export const AUTH_BUILD='20261128b';
+export const AUTH_BUILD='20261128c';
 class ReadFailure extends Error{constructor(code){super(code);this.code=code}}
 async function upstream(url,init,fetcher){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
  try{return await fetcher(url,{...init,redirect:'error',signal:controller.signal})}finally{clearTimeout(timer)}
 }
 async function signingKeys(fetcher,refresh=false){
- try{
-  // Respect Google's cache policy. If the signing key has rotated, make
-  // one uncached request rather than rejecting an otherwise current token.
-  const response=await upstream(JWKS,{headers:{Accept:'application/json'},...(refresh?{cache:'no-store'}:{})},fetcher);
-  if(!response.ok)throw unavailable();
-  const data=await response.json();
-  const keys=Array.isArray(data?.keys)?data.keys.filter(k=>k?.kty==='RSA'&&typeof k.kid==='string'&&typeof k.n==='string'&&typeof k.e==='string'):[];
-  if(!keys.length)throw unavailable();
-  return keys;
- }catch{throw unavailable()}
+ // This public lookup never carries an Authorization header. Try the two
+ // fixed Google endpoints only; no arbitrary redirects or user URLs.
+ let reason='key_fetch';
+ for(const endpoint of keyEndpoints){
+  try{
+   const response=await upstream(endpoint,{headers:{Accept:'application/json'},...(refresh?{cache:'no-store'}:{})},fetcher);
+   if(!response.ok){reason='key_http';continue;}
+   let data;try{data=await response.json()}catch{reason='key_format';continue;}
+   const keys=Array.isArray(data?.keys)?data.keys.filter(k=>k?.kty==='RSA'&&typeof k.kid==='string'&&typeof k.n==='string'&&typeof k.e==='string'):[];
+   if(!keys.length){reason='key_format';continue;}
+   return keys;
+  }catch{reason='key_fetch'}
+ }
+ const error=unavailable();error.keyStage=reason;throw error;
 }
 export async function verifyOwner(token,env,{fetcher=publicFetch,now=Date.now()}={}){
  if(!configReady(env))throw new AuthFailure('auth_configuration_unavailable',503);
@@ -101,13 +109,13 @@ export function createHandler({fetcher=publicFetch,now=()=>Date.now()}={}){
    // Public deployment smoke test of Google's public signing keys only.
    // No token or private Firestore data is requested.
    if(new URL(request.url).searchParams.get('check')!=='signing-keys')return json(health,200,origin);
-   if(!configReady(env)||!env.RATE_LIMIT||typeof env.RATE_LIMIT.limit!=='function')return json({...health,signingKeysReady:false},503,origin);
+   if(!configReady(env)||!env.RATE_LIMIT||typeof env.RATE_LIMIT.limit!=='function')return json({...health,signingKeysReady:false,stage:'configuration'},503,origin);
    try{
     if(!(await env.RATE_LIMIT.limit({key:'analytics-public-key-health'})).success)return json({error:'rate_limited'},429,origin);
     const keys=await signingKeys(fetcher,true);
     await crypto.subtle.importKey('jwk',keys[0],{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
     return json({...health,signingKeysReady:true},200,origin);
-   }catch{return json({...health,signingKeysReady:false},503,origin)}
+   }catch(e){return json({...health,signingKeysReady:false,stage:['key_fetch','key_http','key_format'].includes(e?.keyStage)?e.keyStage:'key_import'},503,origin)}
   }
   if(path!=='/v1/session-comparison'||request.method!=='POST')return json({error:'not_found'},404,origin);
   const bearer=request.headers.get('authorization')||'';

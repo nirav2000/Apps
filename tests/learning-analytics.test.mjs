@@ -147,3 +147,17 @@ test('client refreshes a rejected token only once, reuses account and preserves 
  await assert.rejects(requestComparison({auth,learnerId:'adult',track:'unlocking',form,fetcher:async()=>Response.json({error:'owner_sign_in_required'},{status:401})}),/even after refresh/);
  assert.deepEqual(refreshes,[false,true]);
 });
+
+test('public key metadata path falls back only to the second documented Google endpoint',async()=>{
+ const signed=await token();const keyUrls=[];let reads=0;
+ const handler=createHandler({now:()=>now,fetcher:async(url,init)=>{
+  if(url.includes('/jwk/')){
+   keyUrls.push(url);assert.equal(init.headers.Authorization,undefined);
+   if(url.includes('/metadata/jwk/'))return new Response(null,{status:503});
+   return Response.json({keys:[jwk]});
+  }
+  reads++;return Response.json([]);
+ }});
+ assert.equal((await handler(request(signed),env)).status,200);
+ assert.equal(keyUrls.length,2);assert.match(keyUrls[0],/www\.googleapis\.com\/service_accounts\/v1\/metadata\/jwk\//);assert.match(keyUrls[1],/www\.googleapis\.com\/service_accounts\/v1\/jwk\//);assert.equal(reads,3);
+});
