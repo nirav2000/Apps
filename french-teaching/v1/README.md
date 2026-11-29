@@ -271,3 +271,7 @@ Guided correction displays the full English prompt and expects the full French c
 Possible replies are selected by curated whole-utterance intent (e.g. leaving alone vs a family leaving together), not arbitrary keyword matching. An already visible complete model is not printed a second time in the conversation panel.
 
 An explicit decision to defer a supported guided rebuild also resolves the immediate duplicate repair non-scorably. Its original error and later scheduled check remain. Optional adaptive answers do not themselves seed a chain of further inserts.
+
+
+### Optional language explorer — expanded course vocabulary
+The offline word reference includes reviewed high-frequency pronouns, articles, connectives, question forms, dates, pets, school, sailing, everyday actions and French-for-ChatGPT vocabulary, with explicit present forms and selected past participles. Ambiguous words are explained in context, and transparent elisions and hyphenated expressions retain their original spelling. An automated coverage regression checks authored teaching steps, workshop components, phonics, the knowledge grid, word patterns, sailing references and French for ChatGPT; quoted English is excluded. Words not yet reviewed still use the existing sourced dictionary fallback; no gender, verb conjugation or word meaning is guessed from spelling. Browsing does not modify learning evidence or lesson order. No authentication or private data changes.

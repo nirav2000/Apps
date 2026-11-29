@@ -941,7 +941,7 @@ export function mountFrenchCourse({target,connect,signIn,signOut,signInGoogle,li
         }).join('')+'</tbody></table>'+
         (verb.endingHints?'<p class="ft-small">Regular -er present endings: <b>-e, -es, -e, -ons, -ez, -ent</b>. The last -ent is normally silent. Watch the stem-changing notes below.</p>':'<p class="ft-small">Irregular verbs need their own patterns: do not attach the standard -er endings.</p>')+
         '</details>':
-        '<p><strong>Impersonal verb:</strong> il faut (present), il fallait (imperfect), il faudra (future), il faudrait (conditional).</p>';
+        '<p><strong>Impersonal verb:</strong> '+esc(verb.note)+'</p>';
       content='<p class="ft-word-form">'+esc(person||'French verb')+'</p>'+
         '<div class="ft-word-facts"><div><small>Infinitive</small><strong lang="fr">'+esc(verb.lemma)+'</strong></div>'+
         '<div><small>Meaning</small><strong>'+esc(verb.meaning)+'</strong></div>'+

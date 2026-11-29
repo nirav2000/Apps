@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ALPHABET} from '../french-teaching/v1/data.js';
+import {ALPHABET,PASSAGE,PATTERNS,SENTENCE_WORKSHOP} from '../french-teaching/v1/data.js';
+import {ALL_UNITS,guidedLesson} from '../french-teaching/v1/guided-lessons.js';
+import {CHAT_MESSAGES} from '../french-teaching/v1/chat-french.js';
+import {WEEKEND_GOALS} from '../french-teaching/v1/roadmap.js';
+import {WORD_PATTERNS,GRAMMAR_PATTERNS} from '../french-teaching/v1/unlocking-builder.js';
 import {
  LETTER_NAME_GROUPS,LETTER_IPA,SOUND_FAMILIES,SOUND_QUIZ,CUDDLES_DEMOS,soundById
 } from '../french-teaching/v1/phonics.js';
@@ -111,4 +115,50 @@ test('curated notes explain reusable chunks; tokenisation keeps original French 
 test('dois and étudier resolve to their real verbs and curated tense forms',()=>{
  const must=lookupFrenchWord('dois');assert.equal(must.entry.lemma,'devoir');assert.deepEqual(must.entry.forms.slice(0,3),['dois','dois','doit']);assert.match(must.entry.note,/infinitive/);
  const study=lookupFrenchWord('étudier');assert.equal(study.formKind,'infinitive');assert.equal(study.entry.forms[0],'étudie');assert.equal(lookupFrenchWord('étudié').entry.lemma,'étudier');assert.equal(lookupFrenchWord('dû').entry.lemma,'devoir');assert.equal(lookupFrenchWord('devrai').formKind,'simple future');
+});
+
+test('expanded optional explorer covers newer course vocabulary, reviewed verb forms, and elisions',()=>{
+ for(const [word,lemma,kind] of [
+ ['préparé','préparer','past participle'],['réservé','réserver','past participle'],
+ ['partir','partir','infinitive'],['sortir','sortir','infinitive'],
+ ['arrivée','arriver','past participle (agreement)'],['allais','aller','imperfect past'],
+ ['n’oublie','oublier','present'],['mis','mettre','past participle'],
+ ['pleut','pleuvoir','impersonal present'],['J’arrive','arriver','present']
+ ]){
+  const item=lookupFrenchWord(word);
+  assert.equal(item?.entry?.lemma,lemma,word);assert.equal(item.formKind,kind,word);
+ }
+ for(const word of ['repas','déjeuner','musée','gourde','chaussures','gilet','sauvetage','voile','néoprène','chevaux','souris','devoirs','l’eau','lundi','février','aujourd’hui','dix-huit','dépêche-toi','on','presque','données','preuve','pratique'])
+  assert.ok(lookupFrenchWord(word)?.meaning,word);
+ assert.deepEqual(VERBS.partir.forms,['pars','pars','part','partons','partez','partent']);
+ assert.deepEqual(VERBS.manger.forms,['mange','manges','mange','mangeons','mangez','mangent']);
+ assert.match(lookupFrenchWord('sortir').entry.note,/être.*avoir/);
+ assert.equal(lookupFrenchWord('unknownword'),null);
+ assert.equal(lookupFrenchWord('constructor'),null);
+ const sentence='J’ai préparé le déjeuner, mais dépêche-toi !';
+ const tokens=tokenizeFrench(sentence);
+ assert.equal(tokens.map(t=>t.text).join(''),sentence);
+ assert.ok(tokens.find(t=>t.text==='dépêche-toi')?.info?.meaning);
+});
+
+test('all authored ordinary teaching and chat course word forms have local explorer coverage',()=>{
+ const text=[];
+ for(const unit of ALL_UNITS){
+  for(const step of guidedLesson(unit.id).steps){
+   if(['independent','transfer','review'].includes(step.stage))continue;
+   text.push(step.fr);
+   for(const pile of step.workshop?.piles||[])for(const item of pile.items)text.push(item.fr);
+  }
+ }
+ text.push(...CHAT_MESSAGES.map(m=>m.fr),...ALPHABET.map(a=>a.example),...PASSAGE.map(a=>a.fr),
+   ...PATTERNS.map(p=>p.frame),...SENTENCE_WORKSHOP.flatMap(s=>[s.frJoin,...[...s.left,...s.right].map(x=>x.fr)]),
+   ...SOUND_FAMILIES.flatMap(g=>g.sounds.flatMap(s=>[s.sentence,...s.examples,...s.compare])),
+   ...WEEKEND_GOALS.flatMap(g=>g[2].map(x=>x[1])),
+   ...WORD_PATTERNS.flatMap(p=>[...p.examples.map(x=>x[1]),...(p.conversions||[]).flatMap(x=>[x[1],x[3]])]),
+   ...GRAMMAR_PATTERNS.flatMap(p=>p.examples.map(x=>x[1])));
+ const words=new Set(text.flatMap(s=>[...String(s??'').matchAll(/[\p{L}\p{M}]+(?:['’‘-][\p{L}\p{M}]+)*/gu)].map(m=>m[0].normalize('NFC').toLowerCase().replace(/[’‘]/g,"'"))));
+ words.delete('dog'); // English quoted inside a French question; not French vocabulary.
+ assert.ok(words.size>=500);
+ assert.deepEqual([...words].filter(word=>!lookupFrenchWord(word)).sort(),[]);
+ assert.equal(lookupFrenchWord('j’aide').entry.lemma,'aider');
 });

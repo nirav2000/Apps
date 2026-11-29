@@ -54,10 +54,12 @@ try{
   await dialog.locator('[data-close-word]').click();
   await dialog.waitFor({state:'detached'});
 
-  // Any previously unknown word in a lesson is tappable and can load details.
+  // A newly curated course word works offline and can still load extra sourced details.
   await page.locator('.ft-grid-row [data-word="jour"]').first().click();
   await page.locator('[data-word-action="explore"]').click();
   await dialog.waitFor();
+  await dialog.locator('.ft-dictionary-panel summary').click();
+  await dialog.locator('[data-fetch-dictionary]').click();
   await dialog.locator('.ft-dictionary-result').getByText('day', {exact:true}).waitFor();
   assert.deepEqual(networkWords,['vouloir','jour']);
   const source=await dialog.locator('.ft-dictionary-links a').first().getAttribute('href');
@@ -72,6 +74,8 @@ try{
   await page.locator('.ft-grid-row [data-word="jour"]').first().click();
   await page.locator('[data-word-action="explore"]').click();
   await dialog.waitFor();
+  await dialog.locator('.ft-dictionary-panel summary').click();
+  await dialog.locator('[data-fetch-dictionary]').click();
   await dialog.locator('.ft-dictionary-result').getByText('day', {exact:true}).waitFor();
   assert.equal(networkWords.length,2);
   assert.equal(await page.evaluate(()=>window.__testEvidence.size),evidenceBefore);
