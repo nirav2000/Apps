@@ -1,0 +1,37 @@
+{
+  "name": "My Apps",
+  "short_name": "My Apps",
+  "id": "/Apps/",
+  "start_url": "/Apps/",
+  "scope": "/Apps/",
+  "display": "standalone",
+  "background_color": "#f4f7f9",
+  "theme_color": "#102033",
+  "description": "Browse your application portfolio.",
+  "icons": [
+    {
+      "src": "/Apps/pwa/icons/my-apps/icon-v2-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/my-apps/icon-v2-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/my-apps/icon-v2-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/my-apps/icon-v2-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

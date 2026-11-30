@@ -34,6 +34,8 @@ self.addEventListener('fetch',event=>{
   if(req.method!=='GET')return;
   const url=new URL(req.url);
   if(url.origin!==self.location.origin)return;
+  // Reveal French's Shortcut may carry a passage in the URL. Never store that URL in CacheStorage.
+  if(url.pathname.startsWith('/Apps/french-reveal/')&&url.searchParams.has('text'))return;
   // Portfolio audits must see network truth rather than a cached manifest/icon.
   // A failed network request is deliberately reported as unavailable.
   if(req.headers.get('X-Apps-PWA-Audit')==='1'){

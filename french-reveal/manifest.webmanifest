@@ -1,0 +1,37 @@
+{
+  "name": "Reveal French",
+  "short_name": "Reveal French",
+  "id": "/Apps/french-reveal/",
+  "start_url": "/Apps/french-reveal/",
+  "scope": "/Apps/french-reveal/",
+  "display": "standalone",
+  "background_color": "#0c121b",
+  "theme_color": "#0c121b",
+  "description": "Reveal French meanings word by word, listen and revisit saved passages.",
+  "icons": [
+    {
+      "src": "/Apps/french-reveal/icons/icon-v2-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/french-reveal/icons/icon-v2-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/french-reveal/icons/icon-v2-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/french-reveal/icons/icon-v2-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

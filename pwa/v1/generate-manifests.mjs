@@ -3,7 +3,12 @@ import fs from 'node:fs';
 const registry=JSON.parse(fs.readFileSync(new URL('./registry.json',import.meta.url),'utf8'));
 const outputs={
   'app-monitor':'app-monitor.webmanifest',
-  'pwa-lab':'lab.webmanifest'
+  'pwa-lab':'lab.webmanifest',
+  'my-apps':'my-apps.webmanifest',
+  'french-reveal':'../../french-reveal/manifest.webmanifest',
+  'translation-lab':'translation-lab.webmanifest',
+  'nvr':'nvr.webmanifest',
+  'gp-sites':'gp-sites.webmanifest'
 };
 function manifest(app){
   return {
@@ -27,6 +32,13 @@ for(const [id,file] of Object.entries(outputs)){
   const url=new URL('./'+file,import.meta.url);
   if(process.argv.includes('--check')){
     const actual=fs.readFileSync(url,'utf8');
+    // Validate every new, centrally hosted PNG directly from its header.
+    for(const icon of app.icons||[]){
+      if(icon.type!=='image/png'||!icon.src.startsWith('/Apps/'))continue;
+      const png=fs.readFileSync(new URL('../../'+icon.src.slice('/Apps/'.length),import.meta.url));
+      const [w,h]=icon.sizes.split('x').map(Number);
+      if(png.length<24||png.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||png.readUInt32BE(16)!==w||png.readUInt32BE(20)!==h)throw Error('Invalid PNG or icon dimensions: '+icon.src);
+    }
     if(actual!==expected){console.error(file+' is not generated from registry.json');failed=true}
   }else{
     fs.writeFileSync(url,expected);

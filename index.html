@@ -6,7 +6,8 @@
     <title>GitHub Pages Super Dashboard</title>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="biz-portfolio.css" />
-  </head>
+  <link rel="manifest" href="/Apps/pwa/v1/my-apps.webmanifest"><link rel="apple-touch-icon" sizes="180x180" href="/Apps/pwa/icons/my-apps/icon-v2-180.png"><link rel="icon" type="image/png" sizes="192x192" href="/Apps/pwa/icons/my-apps/icon-v2-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="My Apps"><meta name="theme-color" content="#102033">
+</head>
   <body>
     <header class="header">
       <div class="header-top">
@@ -91,5 +92,6 @@
     <script src="apps-passkey-auth.js"></script>
     <script src="js/biz-portfolio.js" type="module"></script>
     <script src="js/app.js" type="module"></script>
-      <script>window.APP_MONITOR_APP="Apps";</script>\n    <script src="./app-monitor.js?v=2"></script>\n  </body>
+      <script>window.APP_MONITOR_APP="Apps";</script>\n    <script src="./app-monitor.js?v=2"></script>\n  <script type="module">import{initPWA}from'/Apps/pwa/v1/index.js';initPWA().catch(error=>console.warn('PWA setup unavailable',error));</script>
+</body>
 </html>

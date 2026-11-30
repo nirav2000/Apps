@@ -1,0 +1,37 @@
+{
+  "name": "Translation Lab",
+  "short_name": "Translation Lab",
+  "id": "/TranslationLab/",
+  "start_url": "/TranslationLab/",
+  "scope": "/TranslationLab/",
+  "display": "standalone",
+  "background_color": "#f8f7f4",
+  "theme_color": "#294f79",
+  "description": "Compare French translations and learn how expressions are formed.",
+  "icons": [
+    {
+      "src": "/Apps/pwa/icons/translation-lab/icon-v2-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/translation-lab/icon-v2-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/translation-lab/icon-v2-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/translation-lab/icon-v2-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

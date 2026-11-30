@@ -12,32 +12,33 @@
       "description": "Private monitoring dashboard for the Apps portfolio.",
       "icons": [
         {
-          "src": "/Apps/pwa/icons/app-monitor-180.svg",
+          "src": "/Apps/pwa/icons/app-monitor-v2/icon-v2-180.png",
           "sizes": "180x180",
-          "type": "image/svg+xml",
+          "type": "image/png",
           "purpose": "any"
         },
         {
-          "src": "/Apps/pwa/icons/app-monitor-192.svg",
+          "src": "/Apps/pwa/icons/app-monitor-v2/icon-v2-192.png",
           "sizes": "192x192",
-          "type": "image/svg+xml",
+          "type": "image/png",
           "purpose": "any"
         },
         {
-          "src": "/Apps/pwa/icons/app-monitor-512.svg",
+          "src": "/Apps/pwa/icons/app-monitor-v2/icon-v2-512.png",
           "sizes": "512x512",
-          "type": "image/svg+xml",
+          "type": "image/png",
           "purpose": "any"
         },
         {
-          "src": "/Apps/pwa/icons/app-monitor-maskable.svg",
+          "src": "/Apps/pwa/icons/app-monitor-v2/icon-v2-maskable-512.png",
           "sizes": "512x512",
-          "type": "image/svg+xml",
+          "type": "image/png",
           "purpose": "maskable"
         }
       ],
       "id": "/Apps/app-monitor.html",
-      "manifest_url": "/Apps/pwa/v1/app-monitor.webmanifest"
+      "manifest_url": "/Apps/pwa/v1/app-monitor.webmanifest",
+      "icon_concept": "approved-lighthouse-a"
     },
     "pwa-lab": {
       "name": "Apps PWA Lab",
@@ -87,13 +88,32 @@
       "externalManaged": true,
       "icons": [
         {
-          "src": "/snag/icon.svg",
-          "sizes": "any",
-          "type": "image/svg+xml",
-          "purpose": "any maskable"
+          "src": "/snag/icons/icon-v2-180.png",
+          "sizes": "180x180",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/snag/icons/icon-v2-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/snag/icons/icon-v2-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/snag/icons/icon-v2-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
         }
       ],
-      "manifest_url": "/snag/manifest.webmanifest"
+      "manifest_url": "/snag/manifest.webmanifest",
+      "icon_concept": "approved-resolve-progress-f"
     },
     "next": {
       "name": "Next Learning",
@@ -260,6 +280,201 @@
         }
       ],
       "manifest_url": "/Dol/app.webmanifest"
+    },
+    "my-apps": {
+      "name": "My Apps",
+      "short_name": "My Apps",
+      "id": "/Apps/",
+      "start_url": "/Apps/",
+      "scope": "/Apps/",
+      "display": "standalone",
+      "background_color": "#f4f7f9",
+      "theme_color": "#102033",
+      "description": "Browse your application portfolio.",
+      "icon_concept": "approved-stacked-app-tiles",
+      "icons": [
+        {
+          "src": "/Apps/pwa/icons/my-apps/icon-v2-180.png",
+          "sizes": "180x180",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/my-apps/icon-v2-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/my-apps/icon-v2-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/my-apps/icon-v2-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ],
+      "manifest_url": "/Apps/pwa/v1/my-apps.webmanifest"
+    },
+    "french-reveal": {
+      "name": "Reveal French",
+      "short_name": "Reveal French",
+      "id": "/Apps/french-reveal/",
+      "start_url": "/Apps/french-reveal/",
+      "scope": "/Apps/french-reveal/",
+      "display": "standalone",
+      "background_color": "#0c121b",
+      "theme_color": "#0c121b",
+      "description": "Reveal French meanings word by word, listen and revisit saved passages.",
+      "icon_concept": "french-passage-reveal",
+      "icons": [
+        {
+          "src": "/Apps/french-reveal/icons/icon-v2-180.png",
+          "sizes": "180x180",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/french-reveal/icons/icon-v2-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/french-reveal/icons/icon-v2-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/french-reveal/icons/icon-v2-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ],
+      "manifest_url": "/Apps/french-reveal/manifest.webmanifest"
+    },
+    "translation-lab": {
+      "name": "Translation Lab",
+      "short_name": "Translation Lab",
+      "id": "/TranslationLab/",
+      "start_url": "/TranslationLab/",
+      "scope": "/TranslationLab/",
+      "display": "standalone",
+      "background_color": "#f8f7f4",
+      "theme_color": "#294f79",
+      "description": "Compare French translations and learn how expressions are formed.",
+      "icon_concept": "approved-translation-bubbles",
+      "icons": [
+        {
+          "src": "/Apps/pwa/icons/translation-lab/icon-v2-180.png",
+          "sizes": "180x180",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/translation-lab/icon-v2-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/translation-lab/icon-v2-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/translation-lab/icon-v2-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ],
+      "manifest_url": "/Apps/pwa/v1/translation-lab.webmanifest"
+    },
+    "nvr": {
+      "name": "NVR Review",
+      "short_name": "NVR Review",
+      "id": "/NVR/",
+      "start_url": "/NVR/",
+      "scope": "/NVR/",
+      "display": "standalone",
+      "background_color": "#101827",
+      "theme_color": "#101827",
+      "description": "Private NVR assessment review.",
+      "icon_concept": "approved-reasoning-grid",
+      "icons": [
+        {
+          "src": "/Apps/pwa/icons/nvr/icon-v2-180.png",
+          "sizes": "180x180",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/nvr/icon-v2-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/nvr/icon-v2-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/nvr/icon-v2-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ],
+      "manifest_url": "/Apps/pwa/v1/nvr.webmanifest"
+    },
+    "gp-sites": {
+      "name": "GP Website Intelligence",
+      "short_name": "GP Sites",
+      "id": "/GPSites/",
+      "start_url": "/GPSites/",
+      "scope": "/GPSites/",
+      "display": "standalone",
+      "background_color": "#0b1424",
+      "theme_color": "#0b1424",
+      "description": "GP website and supplier intelligence.",
+      "icon_concept": "approved-healthcare-analytics",
+      "icons": [
+        {
+          "src": "/Apps/pwa/icons/gp-sites/icon-v2-180.png",
+          "sizes": "180x180",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/gp-sites/icon-v2-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/gp-sites/icon-v2-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/Apps/pwa/icons/gp-sites/icon-v2-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ],
+      "manifest_url": "/Apps/pwa/v1/gp-sites.webmanifest"
     }
   }
 }
