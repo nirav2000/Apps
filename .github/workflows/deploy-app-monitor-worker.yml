@@ -12,6 +12,10 @@ on:
       - "app-monitor-app-catalog.js"
       - "nvr-private-data.js"
       - "tests/nvr-private-data.test.mjs"
+      - "tang-private-data.js"
+      - "tests/tang-private-data.test.mjs"
+      - "scripts/preserve-app-monitor-bindings.mjs"
+      - "scripts/preserve-app-monitor-bindings.test.mjs"
       - "tests/app-monitor-app-catalog.test.mjs"
       - "app-monitor-repository-privacy.test.mjs"
       - "notes/v1/server.js"
@@ -64,6 +68,8 @@ jobs:
           node --experimental-default-type=module --test tests/app-monitor-app-catalog.test.mjs
           node --experimental-default-type=module --check nvr-private-data.js
           node --experimental-default-type=module --test tests/nvr-private-data.test.mjs
+          node --experimental-default-type=module --test tests/tang-private-data.test.mjs
+          node --test scripts/preserve-app-monitor-bindings.test.mjs
           node --experimental-default-type=module --check app-monitor-privacy.js
           node --experimental-default-type=module --test app-monitor-repository-privacy.test.mjs
           node --check app-monitor-owner-data.js
@@ -113,9 +119,17 @@ jobs:
         run: |
           set -euo pipefail
           tag="authgate-$(printf '%.16s' "$GITHUB_SHA")"
-          npx wrangler versions upload -c wrangler-app-monitor.jsonc --tag "$tag" --message "Staged auth-gated release $GITHUB_SHA"
+          # Temporary candidate only: inherit all production bindings in the next step.
+          node -e 'const fs=require("fs"),v=JSON.parse(fs.readFileSync("wrangler-app-monitor.jsonc","utf8"));delete v.secrets;fs.writeFileSync(".wrangler-stage.jsonc",JSON.stringify(v))'
+          trap 'rm -f .wrangler-stage.jsonc' EXIT
+          npx wrangler versions upload -c .wrangler-stage.jsonc --tag "$tag" --message "Undeployed raw candidate $GITHUB_SHA"
           npx wrangler versions list --name apps-monitor-api --json > "$RUNNER_TEMP/versions-after-upload.json"
-          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const xs=a.filter(x=>x.annotations?.["workers/tag"]===process.argv[2]);if(xs.length!==1||!xs[0].metadata?.has_preview)throw Error("Cannot find a unique preview-enabled staged version by tag");fs.appendFileSync(process.env.GITHUB_ENV,"STAGED_VERSION="+xs[0].id+"\n");console.log("Uploaded but NOT deployed: "+xs[0].id.slice(0,8))' "$RUNNER_TEMP/versions-after-upload.json" "$tag"
+          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const xs=a.filter(x=>x.annotations?.["workers/tag"]===process.argv[2]);if(xs.length!==1||!xs[0].metadata?.has_preview)throw Error("Cannot find a unique preview-enabled staged version by tag");fs.appendFileSync(process.env.GITHUB_ENV,"RAW_STAGED_VERSION="+xs[0].id+"\n");console.log("Uploaded but NOT deployed: "+xs[0].id.slice(0,8))' "$RUNNER_TEMP/versions-after-upload.json" "$tag"
+      - name: Preserve active bindings by immutable version reference
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/preserve-app-monitor-bindings.mjs
       - name: Gate candidate on R2, secrets, RP ID, challenges and protected routes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -136,6 +150,9 @@ jobs:
           done
           test "$healthy" = 'yes'
           node tests/app-monitor-auth-live.mjs
+          for path in curriculum videos files files/Tang-Math-Grade-K.zip; do
+            test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/tang/$path")" = 401
+          done
       - name: Promote only the verified candidate
         id: promote
         env:
@@ -144,6 +161,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          npx wrangler deployments list --name apps-monitor-api --json > "$RUNNER_TEMP/deployments-immediate.json"
+          node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).at(-1)?.versions?.filter(x=>x.percentage>0)||[];if(a.length!==1||a[0].percentage!==100||a[0].version_id!==process.env.PREVIOUS_VERSION)throw Error("Production changed during staging; refusing promotion")' "$RUNNER_TEMP/deployments-immediate.json"
           npx wrangler versions deploy "$STAGED_VERSION@100%" --name apps-monitor-api --yes -c wrangler-app-monitor.jsonc
           echo "Promoted verified candidate; rollback target $PREVIOUS_VERSION"
       - name: Smoke test
@@ -195,6 +214,10 @@ jobs:
           nvr_code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' 'https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/nvr/activities')
           echo "Private NVR endpoint unauthenticated HTTP: $nvr_code"
           test "$nvr_code" = "401"
+          for path in curriculum videos files files/Tang-Math-Grade-K.zip; do
+            test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/tang/$path")" = 401
+          done
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://untrusted.invalid' "https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/tang/curriculum")" = 403
       - name: Automatically restore previous version when production verification fails
         if: ${{ failure() && steps.promote.conclusion == 'success' }}
         env:
