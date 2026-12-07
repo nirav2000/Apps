@@ -9,3 +9,6 @@ Corrected full SHA-256 and additional approved reference-inclusive bundle. GET p
 
 ## v4
 Adds a newer approved private snapshot containing separately identified current cohort notes; GET prefers the new snapshot, with older versions retained as fallback. Only an exact allowlisted file is accepted. No pupil names, scores or notes in source or CI. Existing report archive and App Monitor unchanged.
+
+## v6
+New verified snapshot with original reference school report data (separate from SAS and PASS), with older approved archives retained. No report text, pupil scores, or PDF files in source. Authentication and report archive unchanged.
