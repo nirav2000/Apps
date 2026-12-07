@@ -1,3 +1,4 @@
+import {verifyImportToken} from "./github-import-auth.mjs";
 // Fixed, owner-only snapshot endpoint. Independent of the App Monitor deployment.
 export const ORIGIN="https://nirav2000.github.io";
 const AUTH_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session";
@@ -27,6 +28,30 @@ async function exactBody(request){
  if(digest!==HASH)throw Error("fingerprint mismatch");
  return bytes;
 }
+// A separate write-only import route, with no browser CORS and no private data in its response.
+async function importGithub(request,env,h){
+ if(request.method!=="PUT")return reply(405,"Method not allowed",h);
+ if(request.headers.has("Origin"))return reply(403,"Server-to-server import only",h);
+ const token=/^Bearer ([A-Za-z0-9_.-]+)$/.exec(request.headers.get("Authorization")||"")?.[1];
+ if(!await verifyImportToken(token))return reply(401,"Import authentication required",h);
+ if(!env.ARCHIVE)return reply(503,"Private archive storage not configured",h);
+ if(!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||""))return reply(415,"JSON required",h);
+ try{
+  let bytes;try{bytes=await exactBody(request)}catch{return reply(400,"Original snapshot size or SHA-256 does not match",h)}
+  if(!await verifyImportToken(token))return reply(401,"Import authentication expired",h);
+  const old=await env.ARCHIVE.head(OBJECT);
+  if(old&&(old.size!==SIZE||old.customMetadata?.sha256!==HASH))return reply(409,"Existing archive integrity metadata mismatch",h);
+  if(!old)await env.ARCHIVE.put(OBJECT,bytes,{httpMetadata:{contentType:"application/json"},customMetadata:{sha256:HASH}});
+  // Independent full-byte read-back of the private object. No bytes leave this route.
+  const check=await env.ARCHIVE.get(OBJECT);
+  if(!check||check.size!==SIZE||check.customMetadata?.sha256!==HASH)return reply(503,"Archive read-back failed",h);
+  const stored=await check.arrayBuffer();
+  const digest=[...new Uint8Array(await crypto.subtle.digest("SHA-256",stored))].map(b=>b.toString(16).padStart(2,"0")).join("");
+  if(stored.byteLength!==SIZE||digest!==HASH)return reply(503,"Archive read-back integrity failed",h);
+  return Response.json({ok:true,sha256:HASH,size:SIZE,verified:true,alreadyPresent:!!old},{headers:h});
+ }catch{return reply(503,"Private import unavailable",h)}
+}
+
 export async function handle(request,env){
  const origin=request.headers.get("Origin"),h=headers(origin),path=new URL(request.url).pathname;
  if(origin!==null&&origin!==ORIGIN)return reply(403,"Origin denied",h);
@@ -34,8 +59,9 @@ export async function handle(request,env){
   let privateStorage=false,auth=false;
   try{await env.ARCHIVE.head("cbdfb/__health__");privateStorage=true}catch{}
   try{const r=await env.APP_MONITOR_AUTH.fetch(new Request(AUTH_URL,{headers:{Origin:ORIGIN},redirect:"manual",cache:"no-store"}));auth=r.status===401}catch{}
-  return Response.json({ok:privateStorage&&auth,build:"cbdfb-archive-v1",privateStorage,auth},{status:privateStorage&&auth?200:503,headers:h});
+  return Response.json({ok:privateStorage&&auth,build:"cbdfb-archive-v2",privateStorage,auth},{status:privateStorage&&auth?200:503,headers:h});
  }
+ if(path==="/import/github")return importGithub(request,env,h);
  if(path!=="/snapshot")return reply(404,"Not found",h);
  if(request.method==="OPTIONS"){
   if(origin!==ORIGIN)return reply(403,"Origin denied",h);

@@ -14,3 +14,17 @@ test("denies expired session and foreign origin",async()=>{const a=env("passkey"
 test("owner can check snapshot; missing file is private",async()=>{const a=env();const r=await handle(req(),a);assert.equal(r.status,404);assert.equal(a.reads,1);assert.equal(r.headers.get("Cache-Control"),"private, no-store, max-age=0");assert.equal(r.headers.get("Access-Control-Allow-Origin"),ORIGIN)});
 test("invalid upload rejected without write",async()=>{const a=env();assert.equal((await handle(req("PUT",token,ORIGIN,"{}"),a)).status,400);assert.equal(a.writes,0)});
 test("correct metadata required before serving",async()=>{const a=env();a.ARCHIVE.get=async()=>({size:SIZE,customMetadata:{sha256:"wrong"},body:new ReadableStream({start(c){c.close()}})});assert.equal((await handle(req(),a)).status,503);a.ARCHIVE.get=async()=>({size:SIZE,customMetadata:{sha256:HASH},body:new ReadableStream({start(c){c.enqueue(new Uint8Array([1]));c.close()}})});const r=await handle(req(),a);assert.equal(r.status,200);assert.equal(r.headers.get("Content-Length"),String(SIZE))});
+
+test("GitHub import route cannot read data or accept anonymous or browser uploads",async()=>{
+ const a=env();
+ const endpoint="https://cbdfb-private.example/import/github";
+ assert.equal((await handle(new Request(endpoint),a)).status,405);
+ assert.equal((await handle(new Request(endpoint,{method:"PUT",body:"{}"}),a)).status,401);
+ assert.equal((await handle(new Request(endpoint,{method:"PUT",headers:{Origin:ORIGIN},body:"{}"}),a)).status,403);
+ assert.equal(a.reads,0);assert.equal(a.writes,0);assert.equal(a.authCalls,0);
+});
+test("GitHub bearer alone never grants snapshot access",async()=>{
+ const a=env();
+ const r=await handle(new Request("https://cbdfb-private.example/snapshot",{headers:{Authorization:"Bearer fake.jwt.token"}}),a);
+ assert.equal(r.status,401);assert.equal(a.reads,0);
+});
