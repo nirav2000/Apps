@@ -45,7 +45,7 @@ jobs:
           ROOT=https://ofs-private-archive.nirav2000-github.workers.dev
           ready=no
           for i in $(seq 1 10); do
-            if curl -fsS --max-time 12 "$ROOT/health" -o /tmp/ofs-health.json && node -e 'const x=require("/tmp/ofs-health.json");if(!x.ok||x.build!=="ofs-archive-v1"||!x.auth||!x.privateStorage)process.exit(1)'; then ready=yes; echo "Health and service binding verified"; break; fi
+            if curl -fsS --max-time 12 "$ROOT/health" -o /tmp/ofs-health.json && node -e 'const x=require("/tmp/ofs-health.json");if(!x.ok||x.build!=="ofs-archive-v2"||!x.auth||!x.privateStorage)process.exit(1)'; then ready=yes; echo "Health and service binding verified"; break; fi
             sleep 3
           done
           if [[ "$ready" != yes ]]; then echo "Health check did not pass"; exit 1; fi
@@ -55,4 +55,9 @@ jobs:
           code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' -H 'Content-Type: application/json' -X PUT -d '{}' "$ROOT/snapshot")
           echo "Anonymous PUT: $code"
           test "$code" = 401
+          for method in GET PUT; do
+            code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' -X "$method" "$ROOT/assessments")
+            echo "Anonymous assessments $method: $code"
+            test "$code" = 401
+          done
           echo "Dedicated storage and anonymous read/write denial verified."

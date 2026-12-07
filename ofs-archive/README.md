@@ -1,2 +1,5 @@
 # OFS private archive
 Dedicated R2 bucket; existing App Monitor passkey verified server-side on every request. Original file checked for exact SHA-256 and byte length. Successful upload requires full private read-back verification. No data in source or CI logs; no public R2 access; no new client-side encryption. No modification to App Monitor or CBDFB. Upload only with authority to store these records. Same-origin Pages apps share a trust boundary; browser code and passkey account must remain trusted. Never expose archive through GitHub Pages. Actual owner upload is a separate step.
+
+## Assessment archive
+`/assessments` is an independently fingerprinted, owner-passkey-only GET/PUT route for the deduplicated CAT/PTM/PTE/PASS file. The existing `/snapshot` object and App Monitor Worker remain unchanged. Upload only the original verified assessment bundle. No pupil data in this repository.

@@ -17,3 +17,5 @@ test("correct metadata required before serving",async()=>{const a=env();a.ARCHIV
 
 
 test("unrecognised routes cannot read or write",async()=>{const a=env();assert.equal((await handle(new Request("https://ofs.example/other"),a)).status,404);assert.equal(a.reads,0);assert.equal(a.writes,0)});
+
+test("assessments use separate fixed private object and deny unauthenticated access",async()=>{const u="https://ofs.example/assessments",a=env();assert.equal((await handle(new Request(u),a)).status,401);assert.equal(a.reads,0);const b=env();let key="";b.ARCHIVE.get=async k=>{key=k;return null};assert.equal((await handle(new Request(u,{headers:{Origin:ORIGIN,"X-App-Monitor-Session":token}}),b)).status,404);assert.match(key,/^ofs\/assessments\//);assert.equal((await handle(new Request(u,{method:"PUT",headers:{Origin:ORIGIN,"X-App-Monitor-Session":token,"Content-Type":"application/json"},body:"{}"}),b)).status,400);assert.equal(b.writes,0);});
