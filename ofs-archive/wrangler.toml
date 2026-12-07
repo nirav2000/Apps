@@ -1,0 +1,12 @@
+name = "ofs-private-archive"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "ARCHIVE"
+bucket_name = "ofs-pupil-archive-private"
+
+[[services]]
+binding = "APP_MONITOR_AUTH"
+service = "apps-monitor-api"
