@@ -62,3 +62,8 @@ jobs:
             test "$code" = 401
           done
           echo "Private storage binding, shared authentication binding and protected routes verified."
+      - name: Migrate existing private Tang R2 resources (copy only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python migrate-tang-r2.py

@@ -14,7 +14,7 @@ function response(status, headers, message, extra={}){
 }
 function validIndex(i,c,v){
   if (!i || i.schema !== 1 || i.collection !== c || i.version !== v ||
-      !safeInt(i.archiveSize) || !i.entries || typeof i.entries !== "object" || Array.isArray(i.entries)) return false;
+      !safeInt(i.archiveSize) || (i.archiveETag!==undefined&&!/^[a-f0-9]{32}(?:-\d+)?$/.test(i.archiveETag)) || !i.entries || typeof i.entries !== "object" || Array.isArray(i.entries)) return false;
   return Object.entries(i.entries).every(([p,e])=>safePath(p) && e &&
     safeInt(e.offset) && safeInt(e.length) && e.offset <= i.archiveSize &&
     e.length <= i.archiveSize-e.offset && TYPES.has(e.type));
@@ -107,7 +107,8 @@ export function createResourceHandler({bucket,authorize,allowedOrigins=[],prefix
         ? await bucket.head(key)
         : await bucket.get(key,{range:{offset:entry.offset+range.start,length:range.length}});
       if(!obj)return response(404,headers,"Archive not found");
-      if(obj.size!==index.archiveSize||obj.customMetadata?.sha256!==version){
+      // A trusted CI publisher may bind the verified archive by immutable ETag instead.
+      if(obj.size!==index.archiveSize||(obj.customMetadata?.sha256!==version&&(!index.archiveETag||obj.etag!==index.archiveETag))){
         await obj.body?.cancel();return response(503,headers,"Archive/index mismatch");
       }
       if(request.method!=="HEAD"&&range.length>0&&(!obj.body||
