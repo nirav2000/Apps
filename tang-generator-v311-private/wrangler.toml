@@ -1,0 +1,10 @@
+name = "tang-generator-v311-private"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+[[r2_buckets]]
+binding = "RESOURCE_BUCKET"
+bucket_name = "shared-resource-storage-private"
+[[services]]
+binding = "APP_MONITOR_AUTH"
+service = "apps-monitor-api"
