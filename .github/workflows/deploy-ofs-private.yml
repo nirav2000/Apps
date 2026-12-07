@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'ofs-archive/**'
-      - '.github/workflows/deploy-ofs-private-archive.yml'
+      - '.github/workflows/deploy-ofs-private.yml'
 permissions:
   contents: read
 concurrency:
@@ -45,12 +45,14 @@ jobs:
           ROOT=https://ofs-private-archive.nirav2000-github.workers.dev
           ready=no
           for i in $(seq 1 10); do
-            if curl -fsS --max-time 12 "$ROOT/health" -o /tmp/ofs-health.json && node -e 'const x=require("/tmp/ofs-health.json");if(!x.ok||x.build!=="ofs-archive-v1"||!x.auth||!x.privateStorage)process.exit(1)'; then ready=yes; break; fi
+            if curl -fsS --max-time 12 "$ROOT/health" -o /tmp/ofs-health.json && node -e 'const x=require("/tmp/ofs-health.json");if(!x.ok||x.build!=="ofs-archive-v1"||!x.auth||!x.privateStorage)process.exit(1)'; then ready=yes; echo "Health and service binding verified"; break; fi
             sleep 3
           done
-          test "$ready" = yes
+          if [[ "$ready" != yes ]]; then echo "Health check did not pass"; exit 1; fi
           code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$ROOT/snapshot")
+          echo "Anonymous GET: $code"
           test "$code" = 401
           code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' -H 'Content-Type: application/json' -X PUT -d '{}' "$ROOT/snapshot")
+          echo "Anonymous PUT: $code"
           test "$code" = 401
           echo "Dedicated storage and anonymous read/write denial verified."
