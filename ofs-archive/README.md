@@ -12,3 +12,6 @@ Adds a newer approved private snapshot containing separately identified current 
 
 ## v6
 New verified snapshot with original reference school report data (separate from SAS and PASS), with older approved archives retained. No report text, pupil scores, or PDF files in source. Authentication and report archive unchanged.
+
+## v7
+Adds the exact fingerprint of the corrected reference assessment snapshot, with all CAT batteries and assessment period verified against the supplied original PDF. The existing reports, previous archives, and authentication remain unchanged. No pupil score values or PDF contents in source.
