@@ -6,3 +6,6 @@ Dedicated R2 bucket; existing App Monitor passkey verified server-side on every 
 
 ## v3
 Corrected full SHA-256 and additional approved reference-inclusive bundle. GET prefers reference-inclusive archive if present. No pupil data or reference scores in source. Report object and App Monitor unchanged.
+
+## v4
+Adds a newer approved private snapshot containing separately identified current cohort notes; GET prefers the new snapshot, with older versions retained as fallback. Only an exact allowlisted file is accepted. No pupil names, scores or notes in source or CI. Existing report archive and App Monitor unchanged.

@@ -7,7 +7,7 @@ export const ASSESS_SIZE=703311,ASSESS_HASH="f4487a0f42c93f2ea28fc58c8afd835cdb0
 export const LEGACY_ASSESS_SIZE=702411,LEGACY_ASSESS_HASH="3e264fdfa085d5cd92696055fc9bc28ac7d0119211840a7a5e35cf5e172079c7";
 const archives={
  "/snapshot":[{size:SIZE,hash:HASH,object:OBJECT,file:"ofs1-8a9f0-default-rtdb-export.json"}],
- "/assessments":[{size:ASSESS_SIZE,hash:ASSESS_HASH,object:"ofs/assessments/2026-12-07/"+ASSESS_HASH+".json",file:"OFS-assessments-with-Sai-reference.json"},{size:LEGACY_ASSESS_SIZE,hash:LEGACY_ASSESS_HASH,object:"ofs/assessments/2026-12-07/"+LEGACY_ASSESS_HASH+".json",file:"OFS-assessments-deduplicated.json"}]
+ "/assessments":[{size:705057,hash:"0a478645c4e074d6512a66a9978ccca50c2d8b531f09bd62db5e7b2c8c9762fd",object:"ofs/assessments/2026-12-07/0a478645c4e074d6512a66a9978ccca50c2d8b531f09bd62db5e7b2c8c9762fd.json",file:"OFS-assessments-with-current-cohort.json"},{size:ASSESS_SIZE,hash:ASSESS_HASH,object:"ofs/assessments/2026-12-07/"+ASSESS_HASH+".json",file:"OFS-assessments-with-Sai-reference.json"},{size:LEGACY_ASSESS_SIZE,hash:LEGACY_ASSESS_HASH,object:"ofs/assessments/2026-12-07/"+LEGACY_ASSESS_HASH+".json",file:"OFS-assessments-deduplicated.json"}]
 };
 const base={"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Vary":"Origin, X-App-Monitor-Session"};
 function headers(origin){return {...base,...(origin===ORIGIN?{"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Expose-Headers":"Content-Length"}:{})}}
@@ -40,7 +40,7 @@ export async function handle(request,env){
   let privateStorage=false,auth=false;
   try{await env.ARCHIVE.head("ofs/__health__");privateStorage=true}catch{}
   try{const r=await env.APP_MONITOR_AUTH.fetch(new Request(AUTH_URL,{headers:{Origin:ORIGIN},redirect:"manual",cache:"no-store"}));auth=r.status===401}catch{}
-  return Response.json({ok:privateStorage&&auth,build:"ofs-archive-v3",privateStorage,auth},{status:privateStorage&&auth?200:503,headers:h});
+  return Response.json({ok:privateStorage&&auth,build:"ofs-archive-v4",privateStorage,auth},{status:privateStorage&&auth?200:503,headers:h});
  }
  const choices=Object.hasOwn(archives,path)?archives[path]:null;
  if(!choices||new URL(request.url).search)return reply(404,"Not found",h);
