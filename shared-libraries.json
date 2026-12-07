@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-27",
+  "generatedAt": "2026-12-07",
   "legend": {
     "installed": "Verified installed/used",
     "local": "Feature exists locally/legacy, not confirmed on shared module",
@@ -22,7 +22,8 @@
     "Notifications Lab",
     "PWA Lab",
     "TouchType",
-    "Dol"
+    "Dol",
+    "Tang Math"
   ],
   "libraries": [
     {
@@ -703,10 +704,12 @@
       "id": "resource-storage-v1",
       "name": "Shared Resource Storage v1",
       "file": "resource-storage/v1/index.mjs",
-      "status": "proposed",
+      "status": "implemented",
       "created": "2026-12-07",
       "purpose": "Private standard ZIP archives with indexed byte-range retrieval, resource viewing, caching, versioning and opt-in offline downloads.",
-      "installed": {},
+      "installed": {
+        "Tang Math": "installed"
+      },
       "adoption": {
         "Apps": "available",
         "Kk-syllabus": "available",
@@ -722,10 +725,11 @@
         "Notifications Lab": "available",
         "PWA Lab": "available",
         "TouchType": "available",
-        "Dol": "available"
+        "Dol": "available",
+        "Tang Math": "installed"
       },
       "userActivation": {},
-      "notes": "Implementation candidate committed; private R2 Worker deployment, authentication integration and real-device validation pending. No existing app changed. See resource-storage/v1/README.md."
+      "notes": "Private R2 Worker deployed and verified; shared App Monitor passkey binding operational, Chromium cache/viewer tests passed, and Tang Math consumes the shared library. Real owner-device verification remains pending. See resource-storage/v1/README.md."
     }
   ],
   "versionLabHistory": [
@@ -1139,6 +1143,13 @@
       "releaseValidation": "installed",
       "appMonitor": "available",
       "diagnostics": "installed"
+    },
+    "Tang Math": {
+      "version": "1.7.2",
+      "resourceStorage": "installed",
+      "pwa": "unknown",
+      "notifications": "unknown",
+      "userActivation": "available"
     }
   },
   "governance": {
