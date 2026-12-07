@@ -3,3 +3,6 @@ Dedicated R2 bucket; existing App Monitor passkey verified server-side on every 
 
 ## Assessment archive
 `/assessments` is an independently fingerprinted, owner-passkey-only GET/PUT route for the deduplicated CAT/PTM/PTE/PASS file. The existing `/snapshot` object and App Monitor Worker remain unchanged. Upload only the original verified assessment bundle. No pupil data in this repository.
+
+## v3
+Corrected full SHA-256 and additional approved reference-inclusive bundle. GET prefers reference-inclusive archive if present. No pupil data or reference scores in source. Report object and App Monitor unchanged.
