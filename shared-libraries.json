@@ -698,6 +698,34 @@
       },
       "userActivation": {},
       "notes": "Installed only in Dol v2.6.0. GitHub issues route through the existing Apps Notes worker; no client token or new credentials. Local reports are not automatically uploaded. Real iOS screen recording remains OS-managed. Browser CI for Shared Diagnostics v1.0.0 passed; Dol device validation tracked separately."
+    },
+    {
+      "id": "resource-storage-v1",
+      "name": "Shared Resource Storage v1",
+      "file": "resource-storage/v1/index.mjs",
+      "status": "proposed",
+      "created": "2026-12-07",
+      "purpose": "Private standard ZIP archives with indexed byte-range retrieval, resource viewing, caching, versioning and opt-in offline downloads.",
+      "installed": {},
+      "adoption": {
+        "Apps": "available",
+        "Kk-syllabus": "available",
+        "Openday": "available",
+        "LearnLatin": "available",
+        "Comprehension": "available",
+        "beyond100": "available",
+        "Snag": "available",
+        "Next": "available",
+        "InClass": "available",
+        "App Monitor": "available",
+        "Firebase Usage Monitor": "available",
+        "Notifications Lab": "available",
+        "PWA Lab": "available",
+        "TouchType": "available",
+        "Dol": "available"
+      },
+      "userActivation": {},
+      "notes": "Implementation candidate committed; private R2 Worker deployment, authentication integration and real-device validation pending. No existing app changed. See resource-storage/v1/README.md."
     }
   ],
   "versionLabHistory": [

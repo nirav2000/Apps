@@ -1,0 +1,13 @@
+name = "shared-resource-storage"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+# Copy to wrangler.toml locally, create the private bucket first.
+[[r2_buckets]]
+binding = "RESOURCE_BUCKET"
+bucket_name = "REPLACE_WITH_PRIVATE_BUCKET"
+
+[vars]
+FIREBASE_PROJECT_ID = "REPLACE_WITH_PROJECT_ID"
+ALLOWED_ORIGINS = '["https://nirav2000.github.io"]'
+# Default deny. Set COLLECTION_ACL via wrangler secret put COLLECTION_ACL.
