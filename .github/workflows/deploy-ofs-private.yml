@@ -64,3 +64,5 @@ jobs:
             test "$code" = 401
           done
           echo "Dedicated storage and anonymous read/write denial verified."
+
+# Release retry: verify the v6 private school-report archive endpoint.
