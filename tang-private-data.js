@@ -14,6 +14,40 @@ function headersFor(headers,extra={}){return {...headers,'Cache-Control':'privat
 const json=(data,status,headers)=>Response.json(data,{status,headers:headersFor(headers)});
 const nameAllowed=name=>ORIGINALS.includes(name);
 const contentType=name=>name.endsWith('.pdf')?'application/pdf':'application/zip';
+// Read fixed private GitHub files through the same JSON API used by the Biz and NVR readers.
+// Large files have metadata but no inline content; resolve their immutable blob SHA.
+// Never follow a redirect or forward credentials to any other host.
+const GITHUB='https://api.github.com/repos/nirav2000/Biz';
+async function readGithubCatalogue(file,token,fetcher){
+ const headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Tang-private-reader'};
+ async function get(url,accept){
+  let r;try{r=await fetcher(url,{method:'GET',redirect:'manual',headers:{...headers,'Accept':accept||headers.Accept}})}catch{throw Error('Private catalogue connection failed')}
+  if(!r.ok){
+   if(r.status===401||r.status===403||r.status===404)throw Error('Private Biz credential could not read the catalogue');
+   if(r.status===429)throw Error('Private catalogue request rate-limited');
+   throw Error('Private catalogue upstream unavailable (HTTP '+r.status+')');
+  }
+  const limit=Math.ceil(file.max*4/3)+256*1024;
+  const declared=Number(r.headers.get('Content-Length')||0);
+  if(declared>limit)throw Error('Private catalogue response exceeds limit');
+  const raw=await r.text();if(raw.length>limit)throw Error('Private catalogue response exceeds limit');
+  try{return JSON.parse(raw)}catch{throw Error('Invalid GitHub catalogue response')}
+ }
+ const meta=await get(GITHUB+'/contents/ideas/tang-math/private-data/'+file.name+'?ref=main','application/vnd.github.object+json');
+ if(meta.type!=='file'||!Number.isSafeInteger(meta.size)||meta.size<1||meta.size>file.max)throw Error('Invalid private catalogue size or type');
+ let data=meta;
+ if(meta.encoding!=='base64'||typeof meta.content!=='string'||!meta.content){
+  if(!/^[0-9a-f]{40}$/.test(meta.sha||''))throw Error('Invalid private catalogue blob reference');
+  data=await get(GITHUB+'/git/blobs/'+meta.sha);
+  if(data.sha!==meta.sha||data.size!==meta.size)throw Error('Private catalogue blob does not match metadata');
+ }
+ if(data.encoding!=='base64'||typeof data.content!=='string'||data.content.length>Math.ceil(file.max*4/3)+100000)throw Error('Invalid private catalogue encoding');
+ const binary=atob(data.content.replace(/\s/g,''));
+ if(binary.length!==meta.size||binary.length>file.max)throw Error('Private catalogue byte count mismatch');
+ const bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
 export async function handleTangPrivateRoute(request,env,headers,url,session,fetcher=fetch){
  if(!session?.ok)return json({error:'Authentication required'},401,headers);
  if(session.record?.method!=='passkey')return json({error:'Administrator passkey required'},403,headers);
@@ -22,19 +56,19 @@ export async function handleTangPrivateRoute(request,env,headers,url,session,fet
   if(request.method!=='GET')return json({error:'Method not allowed'},405,headers);
   const file=FILES[path],token=String(env.BIZ_CATALOG_GITHUB_TOKEN||'').trim();
   if(!token)return json({error:'Private Biz read credential not configured'},503,headers);
+  let bytes;
+  try{bytes=await readGithubCatalogue(file,token,fetcher)}
+  catch(e){
+   const allowed=/^(?:Private catalogue (?:connection failed|request rate-limited|upstream unavailable \(HTTP \d+\)|response exceeds limit|blob does not match metadata|byte count mismatch)|Private Biz credential could not read the catalogue|Invalid (?:GitHub catalogue response|private catalogue (?:size or type|blob reference|encoding)))$/;
+   return json({error:allowed.test(e?.message||'')?e.message:'Unable to read private catalogue'},503,headers)
+  }
   try{
-   const r=await fetcher('https://api.github.com/repos/nirav2000/Biz/contents/ideas/tang-math/private-data/'+file.name+'?ref=main',{
-    headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'Tang-private-reader'},redirect:'error',signal:AbortSignal.timeout(25000)
-   });
-   if(!r.ok)return json({error:'Private catalogue unavailable'},503,headers);
-   const declared=Number(r.headers.get('Content-Length')||0);if(declared>file.max)return json({error:'Private catalogue exceeds limit'},503,headers);
-   const bytes=await r.arrayBuffer();if(bytes.byteLength===0||bytes.byteLength>file.max)return json({error:'Invalid catalogue size'},503,headers);
    if(path==='curriculum'){
     const d=JSON.parse(new TextDecoder().decode(bytes));
     if(d.schema!=='tang-private-curriculum-v1'||d.grades?.length!==6||d.grades.flatMap(g=>g.units.flatMap(u=>u.lessons)).length!==810)throw Error('Invalid catalogue');
    }else if(!new TextDecoder().decode(bytes.slice(0,512)).includes('Tang URL,Player URL'))throw Error('Invalid video catalogue');
    return new Response(bytes,{headers:headersFor(headers,{'Content-Type':file.mime})});
-  }catch{return json({error:'Unable to read private catalogue'},503,headers)}
+  }catch{return json({error:'Private catalogue failed content validation'},503,headers)}
  }
  if(path==='files'){
   if(request.method!=='GET')return json({error:'Method not allowed'},405,headers);
