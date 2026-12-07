@@ -48,10 +48,58 @@ async function readGithubCatalogue(file,token,fetcher){
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
  return bytes;
 }
+
+// Preview images are fetched only from the fixed Tang Math CDN path, never via arbitrary URLs.
+const IMAGE_NAME=/^g[0-5]l(?:00[1-9]|0[1-9]\d|1[0-2]\d|13[0-5])\.png$/;
+const IMAGE_PREFIX=PREFIX+'images/';
+const IMAGE_MAX=5*1024*1024;
+const PNG_MAGIC=[137,80,78,71,13,10,26,10];
+async function readPreview(response){
+ const length=Number(response.headers.get('Content-Length')||0);
+ if(length>IMAGE_MAX||!/^image\/png(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw Error('Invalid preview type or size');
+ if(!response.body)throw Error('Empty preview');
+ const reader=response.body.getReader(),chunks=[];let size=0;
+ try{
+  while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>IMAGE_MAX){await reader.cancel();throw Error('Preview exceeds size limit')}chunks.push(value)}
+ }finally{reader.releaseLock()}
+ const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
+ if(size<33||!PNG_MAGIC.every((n,i)=>bytes[i]===n)||bytes[12]!==73||bytes[13]!==72||bytes[14]!==68||bytes[15]!==82)throw Error('Invalid PNG preview');
+ return bytes;
+}
+async function handlePreview(request,env,headers,path,fetcher){
+ const bucket=env.APP_MONITOR_DATA;
+ if(path==='images'){
+  if(request.method!=='GET')return json({error:'Method not allowed'},405,headers);
+  try{
+   const names=[];let cursor;
+   do{const page=await bucket.list({prefix:IMAGE_PREFIX,limit:1000,...(cursor?{cursor}:{})});for(const o of page.objects){const name=o.key.slice(IMAGE_PREFIX.length);if(IMAGE_NAME.test(name))names.push(name)}cursor=page.truncated?page.cursor:undefined}while(cursor);
+   return json({images:names},200,headers)
+  }catch{return json({error:'Private preview storage unavailable'},503,headers)}
+ }
+ const name=path.slice(7);
+ if(!IMAGE_NAME.test(name))return json({error:'Not found'},404,headers);
+ if(request.method!=='GET'&&request.method!=='POST')return json({error:'Method not allowed'},405,headers);
+ const key=IMAGE_PREFIX+name,saveOnly=request.method==='POST';
+ const imageHeaders={'Content-Type':'image/png','Content-Security-Policy':"default-src 'none'; sandbox"};
+ try{
+  const stored=saveOnly?await bucket.head(key):await bucket.get(key);
+  if(stored)return saveOnly?json({ok:true,name,cached:true},200,headers):new Response(stored.body,{headers:headersFor(headers,{...imageHeaders,'Content-Length':String(stored.size),'X-Tang-Preview':'stored'})});
+  let upstream;
+  try{upstream=await fetcher('https://cdn.tangmath.com/imgs/previews2026/'+name,{method:'GET',redirect:'manual',headers:{Accept:'image/png'}})}catch{return json({error:'Tang Math preview connection failed'},502,headers)}
+  if(upstream.status===404)return json({error:'Original preview not found'},404,headers);
+  if(upstream.status===429)return json({error:'Tang Math rate limit reached; resume later'},429,headers);
+  if(!upstream.ok)return json({error:'Original preview unavailable (HTTP '+upstream.status+')'},502,headers);
+  let bytes;try{bytes=await readPreview(upstream)}catch{return json({error:'Original preview was not a valid PNG'},502,headers)}
+  await bucket.put(key,bytes,{httpMetadata:{contentType:'image/png'}});
+  return saveOnly?json({ok:true,name,cached:false},200,headers):new Response(bytes,{headers:headersFor(headers,{...imageHeaders,'Content-Length':String(bytes.byteLength),'X-Tang-Preview':'saved'})});
+ }catch{return json({error:'Private preview storage unavailable'},503,headers)}
+}
+
 export async function handleTangPrivateRoute(request,env,headers,url,session,fetcher=fetch){
  if(!session?.ok)return json({error:'Authentication required'},401,headers);
  if(session.record?.method!=='passkey')return json({error:'Administrator passkey required'},403,headers);
  const path=url.pathname.replace(/^\/app-monitor\/tang\//,'');
+ if(path==='images'||path.startsWith('images/'))return handlePreview(request,env,headers,path,fetcher);
  if(Object.prototype.hasOwnProperty.call(FILES,path)){
   if(request.method!=='GET')return json({error:'Method not allowed'},405,headers);
   const file=FILES[path],token=String(env.BIZ_CATALOG_GITHUB_TOKEN||'').trim();
