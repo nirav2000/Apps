@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "sourceArchive": "Tang-Math-all-images-part-1.zip",
+  "sourceArchiveSHA256": "a54ecb7525e7a5f94f52921163e2cda46620de8b2d5c2d83a794f094df2c30a0",
+  "sourceArchiveBytes": 16236174,
+  "capturedAt": "2026-12-07T11:06:07.559Z",
+  "algorithm": "SHA256 of sorted filename UTF-8, NUL, and raw SHA256(image), concatenated",
+  "grades": [
+    {
+      "grade": 0,
+      "count": 135,
+      "bytes": 2563904,
+      "sha256": "ca5796d6e2649f0df5f448ae6993ac796ba863346a3751687a2e0821414803d3"
+    },
+    {
+      "grade": 1,
+      "count": 135,
+      "bytes": 2509140,
+      "sha256": "a2eb84738a846f4d91995b39d12241ea453bd94883a5fdecaeea514446fd4517"
+    },
+    {
+      "grade": 2,
+      "count": 135,
+      "bytes": 3081445,
+      "sha256": "5d542b209a8df0dc33638f5eeb29e861b730abe60c17e86606486589f8c6b9bd"
+    },
+    {
+      "grade": 3,
+      "count": 135,
+      "bytes": 2580012,
+      "sha256": "ed3f60abf704878d023faa4ffb00b9c483614299d318014bfc3d795a4d3b7343"
+    },
+    {
+      "grade": 4,
+      "count": 135,
+      "bytes": 2656595,
+      "sha256": "5196368560dc98cd8bd61e0eba7684194630109d64f5426ecc35dabb473159ce"
+    },
+    {
+      "grade": 5,
+      "count": 135,
+      "bytes": 2527246,
+      "sha256": "8978fe38a665b0c62bf61078b87ce3446a342e7036e7e99638a191e1caa9dc8e"
+    }
+  ]
+}

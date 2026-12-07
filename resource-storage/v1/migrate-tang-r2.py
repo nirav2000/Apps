@@ -103,6 +103,10 @@ def main():
         for g in range(6):
             group=[o for o in previews if o["key"][len(PREFIX+"images/"):].startswith("g"+str(g))]
             if not group:continue
+            # Never replace an existing indexed image release with a legacy partial cache.
+            collection="tang-images-"+str(g)
+            if any(x["key"]=="resource-storage/"+collection+"/latest.json" for x in objects(DST,"resource-storage/"+collection+"/latest.json")):continue
+            if len(group)!=135:continue
             folder=root/("images-"+str(g));folder.mkdir()
             for o in group:
                 p=folder/o["key"].split("/")[-1];download(SRC,o["key"],p,5*1024*1024)

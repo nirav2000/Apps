@@ -1,0 +1,40 @@
+name: Import verified Tang worked examples (private)
+on:
+  push:
+    branches: [main]
+    paths:
+      - "resource-storage/v1/tang-preview-capture-fingerprints.json"
+      - ".github/workflows/import-tang-previews.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tang-private-preview-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: resource-storage/v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m py_compile import-tang-previews.py
+      - run: npm install --no-audit --no-fund
+      - name: Verify private target
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node provision-private-bucket.mjs
+      - name: Import only images matching the uploaded capture
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python import-tang-previews.py --verified-source
