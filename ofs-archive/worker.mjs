@@ -1,3 +1,4 @@
+import {verifyImportToken} from "./github-import-auth.mjs";
 // Fixed, owner-only snapshot endpoint. Independent of the App Monitor deployment.
 export const ORIGIN="https://nirav2000.github.io";
 const AUTH_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session";
@@ -33,6 +34,30 @@ async function exactBody(request,choices){
  const archive=choices.find(c=>c.size===n&&c.hash===digest);if(!archive)throw Error("fingerprint mismatch");
  return {bytes:body,archive};
 }
+// Write-only import for exactly one immutable, pre-approved archive.
+// Existing browser routes still require server-verified App Monitor passkey.
+async function importGithub(request,env,h){
+ if(request.method!=="PUT")return reply(405,"Method not allowed",h);
+ if(request.headers.has("Origin")||new URL(request.url).search)return reply(403,"Server-to-server import only",h);
+ const token=/^Bearer ([A-Za-z0-9_.-]+)$/.exec(request.headers.get("Authorization")||"")?.[1];
+ if(!await verifyImportToken(token))return reply(401,"Import authentication required",h);
+ if(!env.ARCHIVE)return reply(503,"Private archive storage not configured",h);
+ if(!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||""))return reply(415,"JSON required",h);
+ const expected=archives["/assessments"].find(a=>a.hash==="f2c751a3eac93437aa8b4cee2fda12c9b0d9c4142148f7f367c270cd0ab05ad7");
+ if(!expected)return reply(503,"Approved archive not configured",h);
+ try{
+  let input;try{input=await exactBody(request,[expected])}catch{return reply(400,"Approved assessment size or SHA-256 does not match",h)}
+  if(!await verifyImportToken(token))return reply(401,"Import authentication expired",h);
+  const old=await env.ARCHIVE.head(expected.object);
+  if(old&&(old.size!==expected.size||old.customMetadata?.sha256!==expected.hash))return reply(409,"Existing archive integrity metadata mismatch",h);
+  if(!old)await env.ARCHIVE.put(expected.object,input.bytes,{httpMetadata:{contentType:"application/json"},customMetadata:{sha256:expected.hash}});
+  const check=await env.ARCHIVE.get(expected.object);
+  if(!check||check.size!==expected.size||check.customMetadata?.sha256!==expected.hash)return reply(503,"Archive read-back failed",h);
+  const bytes=await check.arrayBuffer(),hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
+  if(bytes.byteLength!==expected.size||hash!==expected.hash)return reply(503,"Archive read-back integrity failed",h);
+  return Response.json({ok:true,verified:true,alreadyPresent:!!old,sha256:expected.hash,size:expected.size},{headers:h});
+ }catch{return reply(503,"Private import unavailable",h)}
+}
 export async function handle(request,env){
  const origin=request.headers.get("Origin"),h=headers(origin),path=new URL(request.url).pathname;
  if(origin!==null&&origin!==ORIGIN)return reply(403,"Origin denied",h);
@@ -40,8 +65,9 @@ export async function handle(request,env){
   let privateStorage=false,auth=false;
   try{await env.ARCHIVE.head("ofs/__health__");privateStorage=true}catch{}
   try{const r=await env.APP_MONITOR_AUTH.fetch(new Request(AUTH_URL,{headers:{Origin:ORIGIN},redirect:"manual",cache:"no-store"}));auth=r.status===401}catch{}
-  return Response.json({ok:privateStorage&&auth,build:"ofs-archive-v8",privateStorage,auth},{status:privateStorage&&auth?200:503,headers:h});
+  return Response.json({ok:privateStorage&&auth,build:"ofs-archive-v9",privateStorage,auth},{status:privateStorage&&auth?200:503,headers:h});
  }
+ if(path==="/import/github")return importGithub(request,env,h);
  const choices=Object.hasOwn(archives,path)?archives[path]:null;
  if(!choices||new URL(request.url).search)return reply(404,"Not found",h);
  if(request.method==="OPTIONS"){

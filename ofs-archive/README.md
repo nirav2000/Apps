@@ -18,3 +18,6 @@ Adds the exact fingerprint of the corrected reference assessment snapshot, with 
 
 ## v8
 Accept corrected reference snapshot distinguishing assessment period from results-issued period. Retain earlier immutable snapshots and prefer corrected snapshot if present. No personal data or source PDF contents committed.
+
+## v9: scoped service-to-service import
+Reuses the CBDFB GitHub OIDC pattern, binding audience to the OFS endpoint and the private Biz import-ofs-assessment.yml workflow. Authorizes only PUT of the exact pinned corrected archive, never GET, arbitrary object names, or the report snapshot. Signature, issuer, audience, expiration, repository and owner IDs, private visibility, branch, workflow and runner claims are verified before write; full private read-back verifies size and SHA-256. Browser access still requires the existing App Monitor passkey. Owner-approved input staged as an unreferenced blob in private Biz. No records, tokens or request bodies in public source or CI logs.
