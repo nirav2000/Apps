@@ -15,3 +15,6 @@ New verified snapshot with original reference school report data (separate from 
 
 ## v7
 Adds the exact fingerprint of the corrected reference assessment snapshot, with all CAT batteries and assessment period verified against the supplied original PDF. The existing reports, previous archives, and authentication remain unchanged. No pupil score values or PDF contents in source.
+
+## v8
+Accept corrected reference snapshot distinguishing assessment period from results-issued period. Retain earlier immutable snapshots and prefer corrected snapshot if present. No personal data or source PDF contents committed.
