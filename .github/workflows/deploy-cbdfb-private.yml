@@ -1,0 +1,56 @@
+name: Deploy CBDFB private archive (isolated)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cbdfb-archive/**'
+      - '.github/workflows/deploy-cbdfb-private.yml'
+permissions:
+  contents: read
+concurrency:
+  group: cbdfb-private-release
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cbdfb-archive
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check access isolation
+        run: |
+          node --check worker.mjs
+          node --test worker.test.mjs
+      - name: Verify or provision dedicated private R2 bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node provision-private-bucket.mjs
+      - name: Deploy only CBDFB private Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.toml
+      - name: Verify live anonymous access is denied
+        run: |
+          set -euo pipefail
+          ROOT=https://cbdfb-private.nirav2000-github.workers.dev
+          ready=no
+          for i in $(seq 1 10); do
+            if curl -fsS --max-time 12 "$ROOT/health" -o /tmp/cbdfb-health.json && node -e 'const x=require("/tmp/cbdfb-health.json");if(!x.ok||x.build!=="cbdfb-archive-v1"||!x.auth||!x.privateStorage)process.exit(1)'; then ready=yes; break; fi
+            sleep 3
+          done
+          test "$ready" = yes
+          code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$ROOT/snapshot")
+          test "$code" = 401
+          code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' -H 'Content-Type: application/json' -X PUT -d '{}' "$ROOT/snapshot")
+          test "$code" = 401
+          echo "Dedicated storage and unauthenticated denial verified; real owner sign-in and snapshot upload are separate checks."

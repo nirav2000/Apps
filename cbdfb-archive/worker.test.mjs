@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {handle,ORIGIN,SIZE,HASH} from "./worker.mjs";
+const token="a".repeat(64);
+const env=(method="passkey",expiry=new Date(Date.now()+60000).toISOString())=>{
+ let reads=0,writes=0,authCalls=0;
+ return {get reads(){return reads},get writes(){return writes},get authCalls(){return authCalls},
+ APP_MONITOR_AUTH:{fetch:async req=>{authCalls++;assert.equal(req.headers.get("X-App-Monitor-Session"),token);return Response.json({ok:true,method,expiresAt:expiry})}},
+ ARCHIVE:{get:async()=>{reads++;return null},head:async()=>null,put:async()=>{writes++}}};
+};
+const req=(method="GET",t=token,origin=ORIGIN,body)=>new Request("https://cbdfb-private.example/snapshot",{method,headers:{Origin:origin,"X-App-Monitor-Session":t,"Content-Type":"application/json"},...(body!==undefined?{body,duplex:"half"}:{})});
+test("denies missing passkey and recovery before storage",async()=>{const a=env();assert.equal((await handle(req("GET",""),a)).status,401);assert.equal(a.reads,0);const b=env("recovery");assert.equal((await handle(req(),b)).status,401);assert.equal(b.reads,0)});
+test("denies expired session and foreign origin",async()=>{const a=env("passkey","2000-01-01T00:00:00Z");assert.equal((await handle(req(),a)).status,401);assert.equal(a.reads,0);const b=env();assert.equal((await handle(req("GET",token,"https://elsewhere.example"),b)).status,403);assert.equal(b.authCalls,0)});
+test("owner can check snapshot; missing file is private",async()=>{const a=env();const r=await handle(req(),a);assert.equal(r.status,404);assert.equal(a.reads,1);assert.equal(r.headers.get("Cache-Control"),"private, no-store, max-age=0");assert.equal(r.headers.get("Access-Control-Allow-Origin"),ORIGIN)});
+test("invalid upload rejected without write",async()=>{const a=env();assert.equal((await handle(req("PUT",token,ORIGIN,"{}"),a)).status,400);assert.equal(a.writes,0)});
+test("correct metadata required before serving",async()=>{const a=env();a.ARCHIVE.get=async()=>({size:SIZE,customMetadata:{sha256:"wrong"},body:new ReadableStream({start(c){c.close()}})});assert.equal((await handle(req(),a)).status,503);a.ARCHIVE.get=async()=>({size:SIZE,customMetadata:{sha256:HASH},body:new ReadableStream({start(c){c.enqueue(new Uint8Array([1]));c.close()}})});const r=await handle(req(),a);assert.equal(r.status,200);assert.equal(r.headers.get("Content-Length"),String(SIZE))});
