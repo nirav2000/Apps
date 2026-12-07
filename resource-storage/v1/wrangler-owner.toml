@@ -1,0 +1,15 @@
+name = "shared-resource-storage"
+main = "passkey-worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "RESOURCE_BUCKET"
+bucket_name = "shared-resource-storage-private"
+
+[[services]]
+binding = "APP_MONITOR_AUTH"
+service = "apps-monitor-api"
+
+[vars]
+OWNER_PASSKEY_COLLECTIONS = '["tang-grade-k","tang-grade-0","tang-grade-1","tang-grade-2","tang-grade-3","tang-grade-4","tang-grade-5","tang-teacher-guides"]'

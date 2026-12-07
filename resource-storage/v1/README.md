@@ -55,3 +55,9 @@ Use mount() for lazy image/PDF display and dispose when closed; PDF uses a blob 
 ## Verification
 
 Run `python3 -m unittest discover -s . -p 'test_*.py'` and `node --test handler.test.mjs`. Before installation: verify private bucket, real authentication, access-denial, browser cache/account switch, Safari PDF and offline archive retrieval; compare standalone image latency versus indexed archive latency. No real resources are included here.
+
+## Owner/passkey deployment (Apps)
+
+`wrangler-owner.toml` is the separate, owner-only deployment. It uses the existing App Monitor service binding to validate an opaque bearer passkey session. The explicit collection allowlist starts with Tang Math collections. No App Monitor deployment or credential changes are needed. The new private R2 bucket is `shared-resource-storage-private`. The isolated GitHub Actions workflow `.github/workflows/deploy-resource-storage.yml` uses the existing repository-local Cloudflare deployment secrets, verifies bucket privacy and runs tests before deployment. It fails closed on missing permissions. The Firebase adapter remains available for separate per-app deployments.
+
+Expected endpoint after successful smoke tests: `https://shared-resource-storage.nirav2000-github.workers.dev/resources/v1/`. In the browser client, supply the existing verified passkey session token as the getToken adapter. Do not pass the token in a URL or put it in Git. An authenticated end-to-end check and actual archive publication are separate acceptance steps.
