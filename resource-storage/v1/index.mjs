@@ -20,23 +20,27 @@ async function diskGet(key){
   const d=await db(),t=d.transaction(STORE,"readonly"),done=complete(t);
   const value=await requestResult(t.objectStore(STORE).get(key));await done;return value;
 }
-async function diskWrite(record,maxBytes){
-  if(record.size>maxBytes)throw Error("Resource exceeds offline storage budget");
+async function diskWrite(records,maxBytes){
+  records=Array.isArray(records)?records:[records];
+  if(!records.length||records.reduce((n,r)=>n+r.size,0)>maxBytes)throw Error("Resource exceeds offline storage budget");
   const d=await db(),t=d.transaction(STORE,"readwrite"),done=complete(t),s=t.objectStore(STORE);
-  // Use metadata cursor, not getAll(): never load all archived bytes into memory.
-  const rows=[];
-  await new Promise((resolve,reject)=>{
-    const r=s.index("scope").openCursor(IDBKeyRange.only(record.scope));
-    r.onerror=()=>reject(r.error);
-    r.onsuccess=()=>{const c=r.result;if(!c){resolve();return}const v=c.value;if(v.key!==record.key)rows.push({key:v.key,size:v.size,at:v.at,pinned:v.pinned});c.continue()};
-  });
-  let size=record.size+rows.reduce((n,r)=>n+r.size,0);
-  for(const r of rows.sort((a,b)=>a.at-b.at)){
-    if(size<=maxBytes)break;
-    if(!r.pinned){s.delete(r.key);size-=r.size}
-  }
-  if(size>maxBytes){t.abort();await done.catch(()=>{});throw Error("Offline budget full; remove a downloaded archive")}
-  s.put(record);await done;
+  const incoming=new Map(records.map(r=>[r.key,r])),rows=[];
+  try{
+    await new Promise((resolve,reject)=>{
+      const r=s.index("scope").openCursor(IDBKeyRange.only(records[0].scope));
+      r.onerror=()=>reject(r.error);
+      r.onsuccess=()=>{const c=r.result;if(!c){resolve();return}const v=c.value;
+        if(incoming.has(v.key)){if(v.pinned)incoming.get(v.key).pinned=true;}
+        else rows.push({key:v.key,size:v.size,at:v.at,pinned:v.pinned});c.continue()};
+    });
+    let size=records.reduce((n,r)=>n+r.size,0)+rows.reduce((n,r)=>n+r.size,0);
+    for(const r of rows.sort((a,b)=>a.at-b.at)){
+      if(size<=maxBytes)break;
+      if(!r.pinned){s.delete(r.key);size-=r.size}
+    }
+    if(size>maxBytes)throw Error("Offline budget full; remove a downloaded archive");
+    for(const r of records)s.put(r);await done;
+  }catch(e){try{t.abort()}catch{}await done.catch(()=>{});throw e}
 }
 async function diskRemove(scope,predicate=()=>true){
   const d=await db(),t=d.transaction(STORE,"readwrite"),done=complete(t);
@@ -113,12 +117,12 @@ export function createResourceStorage({
     check();if(!ID.test(collection))throw Error("Invalid collection");
     const k=key(collection,"latest","pointer");
     let b;
-    if(offline){if(!await offlineAllowed())throw Error("Offline access not authorized");b=await stored(k);if(!b)throw Error("No offline version");}
+    if(offline){if(!await offlineAllowed())throw Error("Offline access not authorized");b=await stored(key(collection,"latest","offline-pointer"))||await stored(k);if(!b)throw Error("No offline version");}
     else {
       const r=await fetchResource(root+collection+"/latest",await token());
       b=await r.blob();
     }
-    check();const p=JSON.parse(await b.text());
+    check();const p=JSON.parse(await b.text());check();
     if(p.collection!==collection||p.schema!==1||!VERSION.test(p.version))throw Error("Invalid version pointer");
     if(!offline)await save(k,b);
     return p.version;
@@ -128,7 +132,7 @@ export function createResourceStorage({
     let b;
     if(offline){if(!await offlineAllowed())throw Error("Offline access not authorized");b=await stored(k);if(!b)throw Error("Index not downloaded")}
     else{const t=await token();b=mem.get(k)||await stored(k);if(!b)b=await (await fetchResource(url(c,v,"index"),t)).blob()}
-    check();const index=JSON.parse(await b.text());
+    check();const index=JSON.parse(await b.text());check();
     if(index.schema!==1||index.collection!==c||index.version!==v||!Number.isSafeInteger(index.archiveSize)||index.archiveSize<0||!index.entries||typeof index.entries!=="object")throw Error("Invalid resource index");
     remember(k,b);if(!offline)await save(k,b);return index;
   }
@@ -156,7 +160,7 @@ export function createResourceStorage({
     check();if(signal?.aborted)throw new DOMException("Aborted","AbortError");
     remember(k,b);
     if(!offline)await save(k,b);
-    return b;
+    check();return b;
   }
   async function readRange(c,v,p,start,end,{signal}={}){
     if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)throw Error("Invalid byte range");
@@ -173,8 +177,13 @@ export function createResourceStorage({
     if(b.size!==i.archiveSize)throw Error("Incomplete archive");
     if(keepOffline){
       const ib=new Blob([JSON.stringify(i)],{type:"application/json"});
-      await save(key(c,v,"index"),ib,{pinned:true,required:true});
-      await save(key(c,v,"archive"),b,{pinned:true,required:true});
+      const pointer=new Blob([JSON.stringify({schema:1,collection:c,version:v})],{type:"application/json"});
+      const record=(k,blob)=>({key:k,scope,blob,size:blob.size,at:Date.now(),pinned:true});
+      check();
+      const promise=diskWrite([record(key(c,v,"index"),ib),record(key(c,v,"archive"),b),record(key(c,"latest","offline-pointer"),pointer)],maxOfflineBytes);
+      pending.add(promise);
+      try{await promise}catch(e){onCacheError(e);throw e}finally{pending.delete(promise)}
+      check();
     }
     return b;
   }
@@ -209,12 +218,17 @@ export function createResourceStorage({
   }
   async function removeOfflineArchive(c,v){
     valid(c,v);mem.clear();memSize=0;
-    await diskRemove(scope,r=>r.key===key(c,v,"archive")||r.key===key(c,v,"index"));
+    const offlinePointer=await stored(key(c,"latest","offline-pointer"));
+    const pinnedVersion=offlinePointer?JSON.parse(await offlinePointer.text()).version:null;
+    await diskRemove(scope,r=>r.key===key(c,v,"archive")||r.key===key(c,v,"index")||(pinnedVersion===v&&r.key===key(c,"latest","offline-pointer")));
   }
-  async function clearLocal(){
+  async function close(){
     if(!closed){closed=true;controller.abort();mem.clear();memSize=0}
     await Promise.allSettled([...pending]);
+  }
+  async function clearLocal(){
+    await close();
     if(globalThis.indexedDB)await diskRemove(scope);
   }
-  return {latest,getIndex,getFile,readRange,downloadArchive,preload,mount,removeOfflineArchive,clearLocal};
+  return {latest,getIndex,getFile,readRange,downloadArchive,preload,mount,removeOfflineArchive,close,clearLocal};
 }

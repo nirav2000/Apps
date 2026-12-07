@@ -1,0 +1,26 @@
+name: Validate shared resource browser
+on:
+  push:
+    branches: [main]
+    paths:
+      - "resource-storage/v1/index.mjs"
+      - "resource-storage/v1/browser.test.mjs"
+      - ".github/workflows/resource-storage-browser.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: resource-storage/v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-audit --no-fund --no-save playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node --test browser.test.mjs
