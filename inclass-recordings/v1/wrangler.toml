@@ -1,0 +1,11 @@
+name = "inclass-recordings"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[r2_buckets]]
+binding = "RECORDINGS"
+bucket_name = "shared-resource-storage-private"
+
+[vars]
+OWNER_UID = "2AJSfYdtg5URWHv7HCzpNMmKIlg2"

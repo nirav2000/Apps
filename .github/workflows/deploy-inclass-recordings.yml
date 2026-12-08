@@ -1,0 +1,47 @@
+name: Deploy private InClass recording storage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'inclass-recordings/v1/**'
+      - '.github/workflows/deploy-inclass-recordings.yml'
+permissions:
+  contents: read
+concurrency:
+  group: inclass-private-recordings
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: inclass-recordings/v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test handler.test.mjs
+      - run: npm install --no-audit --no-fund
+      - name: Verify shared bucket is private
+        run: node ../../resource-storage/v1/provision-private-bucket.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy isolated worker
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify health and denied anonymous access
+        run: |
+          set -euo pipefail
+          ROOT=https://inclass-recordings.nirav2000-github.workers.dev
+          curl --retry 8 --retry-all-errors --retry-delay 3 -fsS "$ROOT/health" | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{if(!JSON.parse(s).ok)process.exit(1)})'
+          SHA=$(printf '%064d' 0)
+          for method in GET PUT DELETE; do
+            code=$(curl -sS -X "$method" -H 'Origin: https://nirav2000.github.io' -o /dev/null -w '%{http_code}' "$ROOT/v1/recordings/synthetic-123/0/$SHA")
+            test "$code" = 401
+          done

@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createRecordingHandler} from "./handler.mjs";
+const bytes=new TextEncoder().encode("synthetic video");
+const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+const root="https://example.test/v1/recordings/session-123/0/";
+const objects=new Map();
+const bucket={head:async k=>objects.get(k),get:async k=>objects.get(k),put:async(k,b,o)=>objects.set(k,{size:b.size,body:b,...o}),delete:async k=>objects.delete(k)};
+const handler=createRecordingHandler({bucket,authorize:async r=>r.headers.get("Authorization")==="Bearer synthetic"});
+const request=(method,auth=true,hash=sha,body)=>new Request(root+hash,{method,headers:{Origin:"https://nirav2000.github.io",...(auth?{Authorization:"Bearer synthetic"}:{}),"Content-Type":"video/mp4"},...(body?{body}:{})});
+test("deny unauthorized reads and writes",async()=>{assert.equal((await handler(request("GET",false))).status,403);assert.equal((await handler(request("PUT",false,sha,bytes))).status,403);assert.equal(objects.size,0)});
+test("checksum, verified upload, read and delete",async()=>{assert.equal((await handler(request("PUT",true,"0".repeat(64),bytes))).status,422);assert.equal((await handler(request("PUT",true,sha,bytes))).status,200);assert.equal((await handler(request("PUT",true,sha,bytes))).status,200);assert.equal(objects.size,1);assert.equal(await (await handler(request("GET"))).text(),"synthetic video");assert.equal((await handler(request("HEAD"))).headers.get("Content-Length"),String(bytes.length));assert.equal((await handler(request("DELETE"))).status,200);assert.equal((await handler(request("GET"))).status,404)});
+test("wrong origin denied",async()=>{assert.equal((await handler(new Request(root+sha,{headers:{Origin:"https://elsewhere.test"}}))).status,403)});
