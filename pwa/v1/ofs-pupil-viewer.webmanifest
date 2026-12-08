@@ -10,25 +10,25 @@
   "description": "Private educational progress and report viewer.",
   "icons": [
     {
-      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v1-180.png",
+      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v2-180.png",
       "sizes": "180x180",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v1-192.png",
+      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v2-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v1-512.png",
+      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v2-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v1-maskable-512.png",
+      "src": "/Apps/pwa/icons/ofs-pupil-viewer/icon-v2-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
