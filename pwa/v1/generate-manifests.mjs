@@ -8,7 +8,12 @@ const outputs={
   'french-reveal':'../../french-reveal/manifest.webmanifest',
   'translation-lab':'translation-lab.webmanifest',
   'nvr':'nvr.webmanifest',
-  'gp-sites':'gp-sites.webmanifest'
+  'gp-sites':'gp-sites.webmanifest',
+  'bubble-lab':'bubble-lab.webmanifest',
+  'tang-math':'tang-math.webmanifest',
+  'ofs-pupil-viewer':'ofs-pupil-viewer.webmanifest',
+  'cbdfb':'cbdfb.webmanifest',
+  'unlocking-latin':'unlocking-latin.webmanifest'
 };
 function manifest(app){
   return {

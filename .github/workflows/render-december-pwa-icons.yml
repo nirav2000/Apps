@@ -1,0 +1,31 @@
+name: Render December PWA artwork
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pwa/v1/render-december-icons.mjs'
+      - 'pwa/icons/**/icon-v1.svg'
+      - 'pwa/icons/**/icon-v1-maskable.svg'
+      - '.github/workflows/render-december-pwa-icons.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: december-pwa-icons
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix pwa/v1 --no-save --no-package-lock @resvg/resvg-js@2.6.2
+      - run: node pwa/v1/render-december-icons.mjs && node pwa/v1/generate-manifests.mjs --check
+      - name: Commit only generated icons
+        run: |
+          git add -- pwa/icons/bubble-lab/icon-v1-*.png pwa/icons/tang-math/icon-v1-*.png pwa/icons/ofs-pupil-viewer/icon-v1-*.png pwa/icons/cbdfb/icon-v1-*.png pwa/icons/unlocking-latin/icon-v1-*.png
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build(pwa): render December app icons'
+          git push origin HEAD:main

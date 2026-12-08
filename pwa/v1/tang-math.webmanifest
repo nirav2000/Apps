@@ -1,0 +1,37 @@
+{
+  "name": "Tang Math Library",
+  "short_name": "Tang Math",
+  "id": "/TangMath/",
+  "start_url": "/TangMath/",
+  "scope": "/TangMath/",
+  "display": "standalone",
+  "background_color": "#f7f7f3",
+  "theme_color": "#20685a",
+  "description": "Maths lessons, visual models and practice.",
+  "icons": [
+    {
+      "src": "/Apps/pwa/icons/tang-math/icon-v1-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/tang-math/icon-v1-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/tang-math/icon-v1-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/tang-math/icon-v1-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

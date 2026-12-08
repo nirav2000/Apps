@@ -1,0 +1,37 @@
+{
+  "name": "Bubble Lab",
+  "short_name": "Bubble Lab",
+  "id": "/BubbleLab/",
+  "start_url": "/BubbleLab/",
+  "scope": "/BubbleLab/",
+  "display": "standalone",
+  "background_color": "#f5f7fa",
+  "theme_color": "#132b40",
+  "description": "Economic history and market replay.",
+  "icons": [
+    {
+      "src": "/Apps/pwa/icons/bubble-lab/icon-v1-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/bubble-lab/icon-v1-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/bubble-lab/icon-v1-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/Apps/pwa/icons/bubble-lab/icon-v1-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

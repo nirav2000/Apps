@@ -147,3 +147,7 @@ When asked to add PWA support:
 ## Definition of done
 
 PWA adoption is complete when the manifest and icons are valid, the shared worker strategy is conflict-free, the app installs to standalone mode, release checks pass, and the Shared Libraries register records the consumer.
+
+## Online-only private applications
+
+Use the shared `/Apps/pwa/v1/private-init.js` module and a scope-local `sw.js` importing `/Apps/pwa/v1/private-service-worker.js`. This install-only worker has no fetch interception or caching. Private apps must not imply offline access; existing authentication and data rules remain unchanged. Use explicit `manifest-src 'self'` and `worker-src 'self'` in restrictive CSPs. Preserve existing workers and do not widen private-data allowlists.
