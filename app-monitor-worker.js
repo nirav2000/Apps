@@ -7,9 +7,10 @@ import { notesRoute } from './notes/v1/server.js';
 import { inclassFamilyNotesRoute, inclassFamilyNotesHealth } from './notes/v1/inclass-family-bridge.js';
 import { frenchFirebaseOwnerTokenRoute } from './french-teaching/v1/firebase-passkey-bridge.js';
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
-import { observeAppMonitorSession, handleAppMonitorNotificationRoute } from './app-monitor-notifications.js';
+import { observeAppMonitorSession, handleAppMonitorNotificationRoute, notifyInClassStart } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
-const WORKER_BUILD='2026.12.08.inclass-notes-cors-v1';
+import { handleInClassObserve } from './inclass-observe.mjs';
+const WORKER_BUILD='2026.12.08.inclass-observe-v1';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({
@@ -157,6 +158,9 @@ async function appMonitorRoute(request,env,headers,url){
   if(url.pathname==='/app-monitor/owner/french/firebase-token'){
     const session=await appMonitorSession(request,env);
     return frenchFirebaseOwnerTokenRoute(request,env,headers,{passkeySession:session});
+  }
+  if(url.pathname.startsWith('/app-monitor/inclass-observe/')){
+    return handleInClassObserve(request,env,headers,url,{parent:async()=>{const s=await appMonitorSession(request,env);return s.ok&&s.record.method==='passkey'},notify:notifyInClassStart});
   }
   if(url.pathname==='/app-monitor/inclass/family-notes/status'){
     const session=await appMonitorSession(request,env);

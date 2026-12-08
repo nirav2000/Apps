@@ -6,6 +6,9 @@ on:
     branches: ["main"]
     paths:
       - "app-monitor-worker.js"
+      - "inclass-observe.mjs"
+      - "inclass-observe.test.mjs"
+      - "app-monitor-notifications.js"
       - "french-teaching/v1/firebase-passkey-bridge.js"
       - "tests/french-firebase-passkey.test.mjs"
       - "app-monitor-repository-privacy.js"
@@ -77,6 +80,7 @@ jobs:
           node --check app-monitor-owner-ui.js
           node --check notes/v1/server.js
           node --check notes/v1/inclass-family-bridge.js
+          node --test inclass-observe.test.mjs
           node --experimental-default-type=module --test notes/v1/inclass-family-bridge.test.mjs
           node --check notes/v1/cloud.js
           node --check notes/v1/index.js
@@ -150,6 +154,7 @@ jobs:
           done
           test "$healthy" = 'yes'
           node tests/app-monitor-auth-live.mjs
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/inclass-observe/devices")" = 401
           for path in curriculum videos files files/Tang-Math-Grade-K.zip; do
             test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/tang/$path")" = 401
           done

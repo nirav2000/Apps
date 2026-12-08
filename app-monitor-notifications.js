@@ -200,3 +200,12 @@ export async function handleAppMonitorNotificationRoute(request,env,headers,url)
 
   return new Response('Not found',{status:404,headers});
 }
+
+// Paired learner-device alerts use the same private admin inbox, provider and
+// recipient preferences. Do not ingest a child as a public traffic identity.
+export async function notifyInClassStart(env,session){
+ const config=await settings(env);
+ if(!config.enabled||config.sessionAlerts===false)return {ok:true,suppressed:true};
+ const result=await service(env).emit({version:1,id:'inclass-start-'+session.id,type:'activity.session_started',app:APP,scopeId:SCOPE,audience:'admin',actorId:'inclass-paired-device',recipients:[ADMIN_USER],title:'InClass learning session started',body:'Open the private parent view for current activity.',url:'https://nirav2000.github.io/InClass/?observe=1',priority:'normal',data:{app:'inclass'},createdAt:new Date(session.startedAt).toISOString()},env);
+ return {ok:result.ok===true,results:(result.results||[]).map(x=>({channel:x.channel||null,status:x.status}))};
+}
