@@ -1,0 +1,49 @@
+name: Bubble Lab private historical data
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'resource-storage/v1/acquire-bubble-jst.py'
+      - '.github/workflows/acquire-bubble-jst.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bubble-lab-private-data
+  cancel-in-progress: false
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: resource-storage/v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate acquisition script and install tooling
+        run: |
+          python -m py_compile acquire-bubble-jst.py
+          python -m pip install openpyxl==3.1.5
+          npm install --no-audit --no-fund
+      - name: Verify private resource bucket
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node provision-private-bucket.mjs
+      - name: Acquire and publish private noncommercial JST R6
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python acquire-bubble-jst.py --publish
+      - name: Verify unauthenticated archive denial
+        run: |
+          code=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' https://shared-resource-storage.nirav2000-github.workers.dev/resources/v1/bubble-lab/latest)
+          test "$code" = 401
