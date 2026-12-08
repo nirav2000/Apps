@@ -99,6 +99,7 @@ export async function handleTangPrivateRoute(request,env,headers,url,session,fet
  if(!session?.ok)return json({error:'Authentication required'},401,headers);
  if(session.record?.method!=='passkey')return json({error:'Administrator passkey required'},403,headers);
  const path=url.pathname.replace(/^\/app-monitor\/tang\//,'');
+ if(path==='progress')return tangProgress(request,env,headers,url,fetcher);
  if(path==='images'||path.startsWith('images/'))return handlePreview(request,env,headers,path,fetcher);
  if(Object.prototype.hasOwnProperty.call(FILES,path)){
   if(request.method!=='GET')return json({error:'Method not allowed'},405,headers);
@@ -156,4 +157,104 @@ export async function handleTangPrivateRoute(request,env,headers,url,session,fet
   return json({error:'Method not allowed'},405,headers);
  }
  return json({error:'Not found'},404,headers);
+}
+
+// Owner-only Tang progress. The existing verified passkey is the only browser credential.
+// Database discovery and OAuth are server-side; never create databases or change rules.
+const PROGRESS_ROOT='/tangMath/v1/owner';
+const LESSON=/^g[0-5]l(?:00[1-9]|0[1-9]\d|1[0-2]\d|13[0-5])$/;
+const SESSION=/^\d{13}-[a-f0-9]{24}$/;
+const B64=x=>btoa(String.fromCharCode(...x)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const enc=x=>B64(new TextEncoder().encode(JSON.stringify(x)));
+let dbCache;
+async function progressDatabase(env,f){
+ if(dbCache&&dbCache.until>Date.now()&&dbCache.fetcher===f)return dbCache;
+ const account=JSON.parse(env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON||'null');
+ if(account?.project_id!=='kk-syllabus'||typeof account.private_key!=='string'||typeof account.client_email!=='string')throw Error('Progress credential unavailable');
+ const now=Math.floor(Date.now()/1000),unsigned=enc({alg:'RS256',typ:'JWT'})+'.'+enc({iss:account.client_email,scope:'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/cloud-platform',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+1800});
+ const raw=Uint8Array.from(atob(account.private_key.replace(/-----[^-]+-----/g,'').replace(/\s/g,'')),x=>x.charCodeAt(0));
+ const key=await crypto.subtle.importKey('pkcs8',raw,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
+ const sig=new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,new TextEncoder().encode(unsigned)));
+ const tokenRes=await f('https://oauth2.googleapis.com/token',{method:'POST',redirect:'manual',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:unsigned+'.'+B64(sig)})});
+ if(!tokenRes.ok)throw Error('Database authorization unavailable');
+ const token=(await tokenRes.json()).access_token;
+ if(typeof token!=='string'||!token)throw Error('No database authorization');
+ const auth={Authorization:'Bearer '+token};
+ const res=await f('https://firebasedatabase.googleapis.com/v1beta/projects/821660665663/locations/-/instances',{headers:auth,redirect:'manual'});
+ if(!res.ok)throw Error('Database discovery unavailable');
+ const list=await res.json(),active=(list.instances||[]).filter(x=>x.state==='ACTIVE'&&x.type==='DEFAULT_DATABASE');
+ if(active.length!==1||list.nextPageToken)throw Error('No unambiguous existing default database');
+ const u=new URL(active[0].databaseUrl);
+ if(u.protocol!=='https:'||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash||!/^[-a-z0-9]+(?:\.firebaseio\.com|\.[a-z0-9-]+\.firebasedatabase\.app)$/.test(u.hostname))throw Error('Unexpected database host');
+ // Firebase parent grants cannot be revoked by children. Refuse any ambiguous grant,
+ // including authenticated-but-not-owner-only and wildcard rules along this path.
+ const ruleRes=await f(u.origin+'/.settings/rules.json',{headers:auth,redirect:'manual'});
+ if(!ruleRes.ok)throw Error('Database rules cannot be verified');
+ const rules=(await ruleRes.json()).rules;
+ if(!rules||typeof rules!=='object')throw Error('Invalid rules response');
+ const owner='2AJSfYdtg5URWHv7HCzpNMmKIlg2';
+ const safe=v=>v===undefined||v===false||v==='false'||(typeof v==='string'&&new RegExp("^auth(?: != null && auth)?\\.uid (?:===|==) ['\"]"+owner+"['\"]$").test(v.trim()));
+ const check=n=>{if(!n||typeof n!=='object'||!safe(n['.read'])||!safe(n['.write']))throw Error('Database access rules are not strictly private')};
+ let node=rules;
+ for(const part of PROGRESS_ROOT.split('/').filter(Boolean)){check(node);if(Object.keys(node).some(k=>k.startsWith('$')))throw Error('Ambiguous database wildcard rule');node=node[part]||{}}
+ const walk=n=>{check(n);for(const [k,v]of Object.entries(n))if(!k.startsWith('.'))walk(v)};walk(node);
+ const anonymous=await f(u.origin+PROGRESS_ROOT+'.json?shallow=true',{redirect:'manual'});
+ if(![401,403].includes(anonymous.status))throw Error('Anonymous access not denied');
+ dbCache={origin:u.origin,auth,until:Date.now()+300000,fetcher:f};return dbCache;
+}
+async function dbCall(env,f,path='',method='GET',body,query='',extra={}){
+ const d=await progressDatabase(env,f);
+ const response=await f(d.origin+PROGRESS_ROOT+path+'.json'+query,{method,redirect:'manual',headers:{...d.auth,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{}),...extra},...(body?{body:JSON.stringify(body)}:{})});
+ if([401,403].includes(response.status))dbCache=null;
+ if(!response.ok&&response.status!==412)throw Error('Database request rejected');
+ return response;
+}
+function validProgress(b){
+ if(!b||!LESSON.test(b.lesson||'')||!SESSION.test(b.id||'')||!['started','paused','completed','difficult'].includes(b.status)||!['lesson','generator'].includes(b.source))return null;
+ const t=Date.now(),s=b.startedAt,u=b.updatedAt,a=b.activeMs;
+ if(!Number.isSafeInteger(s)||s<1700000000000||s>t+300000||!Number.isSafeInteger(u)||u<s||u>t+300000||!Number.isSafeInteger(a)||a<0||a>Math.min(86400000,u-s+5000)||!Array.isArray(b.problems)||b.problems.length>300)return null;
+ const problems=[];
+ for(const p of b.problems){
+  if(!p||!Number.isSafeInteger(p.at)||p.at<s||p.at>u+1000||!Number.isSafeInteger(p.ms)||p.ms<0||p.ms>86400000||typeof p.correct!=='boolean'||!Number.isInteger(p.attempt)||p.attempt<1||p.attempt>100)return null;
+  problems.push({at:p.at,ms:p.ms,correct:p.correct,attempt:p.attempt});
+ }
+ return {id:b.id,lesson:b.lesson,status:b.status,source:b.source,startedAt:s,updatedAt:u,activeMs:a,problems,page:Number.isInteger(b.page)&&b.page>=0&&b.page<100?b.page:0,mode:b.mode==='practice'?'practice':'teach',savedAt:t};
+}
+async function tangProgress(request,env,headers,url,f){
+ if(request.headers.get('Origin')!=='https://nirav2000.github.io')return json({error:'Forbidden origin'},403,headers);
+ if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed'},405,headers);
+ let v;
+ if(request.method==='POST'){
+  const raw=await request.text();if(raw.length>60000)return json({error:'Record too large'},413,headers);
+  try{v=validProgress(JSON.parse(raw))}catch{}
+  if(!v)return json({error:'Invalid progress record'},400,headers);
+ }
+ try{
+  if(request.method==='GET'){
+   const lesson=url.searchParams.get('lesson');
+   if(lesson!==null){if(!LESSON.test(lesson))return json({error:'Invalid lesson'},400,headers);const h=await(await dbCall(env,f,'/sessions/'+lesson,'GET',undefined,'?orderBy=%22%24key%22&limitToLast=30')).json();return json({ok:true,history:h||{}},200,headers)}
+   const [summary,completed]=await Promise.all(['/summary','/completed'].map(async p=>(await dbCall(env,f,p)).json()));
+   return json({ok:true,lessons:summary||{},completed:completed||{}},200,headers);
+  }
+  const path='/sessions/'+v.lesson+'/'+v.id;
+  const times=v.problems.filter(p=>p.correct).map(p=>p.ms).sort((a,b)=>a-b);
+  const summary={id:v.id,lesson:v.lesson,status:v.status,source:v.source,startedAt:v.startedAt,updatedAt:v.updatedAt,activeMs:v.activeMs,page:v.page,mode:v.mode,attempts:v.problems.length,correct:times.length,firstCorrect:v.problems.filter(p=>p.correct&&p.attempt===1).length,medianMs:times.length?Math.round((times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2):null,savedAt:v.savedAt};
+  // A stable session ID makes retries idempotent; optimistic concurrency avoids
+  // overwriting newer session data from another tab.
+  const get=await dbCall(env,f,path,'GET',undefined,'',{'X-Firebase-ETag':'true'});
+  const prev=await get.json(),etag=get.headers.get('ETag');
+  if(!etag)throw Error('Missing database ETag');
+  if(prev&&(prev.startedAt!==v.startedAt||prev.activeMs>v.activeMs||prev.updatedAt>v.updatedAt||(prev.problems||[]).length>v.problems.length))return json({error:'Stale progress update'},409,headers);
+  if((await dbCall(env,f,path,'PUT',v,'',{'If-Match':etag})).status===412)return json({error:'Concurrent progress update; retry'},409,headers);
+  if(v.status==='completed')await dbCall(env,f,'/completed/'+v.lesson,'PUT',v.savedAt);
+  const sp='/summary/'+v.lesson;
+  for(let i=0;i<3;i++){
+   const sr=await dbCall(env,f,sp,'GET',undefined,'',{'X-Firebase-ETag':'true'}),old=await sr.json(),tag=sr.headers.get('ETag');
+   if(old&&old.updatedAt>v.updatedAt)break;
+   if(!tag)throw Error('Missing database ETag');
+   if((await dbCall(env,f,sp,'PUT',summary,'',{'If-Match':tag})).status!==412)break;
+   if(i===2)throw Error('Concurrent summary update');
+  }
+  return json({ok:true,summary},200,headers);
+ }catch{return json({error:'Private Realtime Database unavailable or privacy not verified. No save confirmed.'},503,headers)}
 }
