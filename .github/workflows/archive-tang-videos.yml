@@ -25,7 +25,7 @@ jobs:
           python-version: '3.12'
       - run: cd resource-storage/v1 && python -m unittest test_authorized_video_archive.py
   batch:
-    if: github.event_name != 'push' && (github.event_name != 'schedule' || vars.TANG_VIDEO_ARCHIVE_ENABLED == 'true')
+    if: vars.TANG_VIDEO_ARCHIVE_ENABLED != 'false' && (github.event_name != 'push' || contains(github.event.head_commit.message, '[start-tang-video-archive]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
