@@ -1,0 +1,5 @@
+# Private Tang media preservation
+
+Use the shared resource storage library, existing private bucket and credentials. The combined image collection is tang-images-all, built only from the six byte-verified grade archives and checked with the standard STORE packer and immutable index. No original files are deleted.
+
+For future video archival, use only file downloads expressly authorized by the rights holder. The manually dispatched background GitHub Actions job reads a fixed private R2 object tang-video-archive/v1/approved-queue.json. Schema: {"schema":1,"enabled":true,"items":[{"id":"unique-stable-id","downloadAuthorized":true,"downloadUrl":"authorized-direct-mp4-url"}]}. Never commit the queue, URL tokens, or media to GitHub. The job does not turn Vimeo playback links into download links. It saves at most three verified files per run, checks SHA-256 on R2 readback, and skips completed IDs. Files are stored privately, not exposed by the resource viewer until playback support is added. Requests that encounter access denial, redirection or throttling stop. The provider must allow retained copies. No video download starts on push.

@@ -12,4 +12,4 @@ binding = "APP_MONITOR_AUTH"
 service = "apps-monitor-api"
 
 [vars]
-OWNER_PASSKEY_COLLECTIONS = '["tang-grade-pre-k","tang-images-0","tang-images-1","tang-images-2","tang-images-3","tang-images-4","tang-images-5","tang-grade-k","tang-grade-0","tang-grade-1","tang-grade-2","tang-grade-3","tang-grade-4","tang-grade-5","tang-teacher-guides","bubble-lab","bubble-lab-history"]'
+OWNER_PASSKEY_COLLECTIONS = '["tang-grade-pre-k","tang-images-all","tang-images-0","tang-images-1","tang-images-2","tang-images-3","tang-images-4","tang-images-5","tang-grade-k","tang-grade-0","tang-grade-1","tang-grade-2","tang-grade-3","tang-grade-4","tang-grade-5","tang-teacher-guides","bubble-lab","bubble-lab-history"]'
