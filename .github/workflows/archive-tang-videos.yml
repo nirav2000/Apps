@@ -1,13 +1,31 @@
 name: Tang Math - authorized private video download queue
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'resource-storage/v1/archive-authorized-videos.py'
+      - 'resource-storage/v1/test_authorized_video_archive.py'
+      - '.github/workflows/archive-tang-videos.yml'
 permissions:
   contents: read
 concurrency:
   group: tang-private-authorized-video-download
   cancel-in-progress: false
 jobs:
+  validate:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cd resource-storage/v1 && python -m unittest test_authorized_video_archive.py
   batch:
+    if: github.event_name != 'push' && (github.event_name != 'schedule' || vars.TANG_VIDEO_ARCHIVE_ENABLED == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
@@ -22,7 +40,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm install --no-audit --no-fund
-      - run: python -m py_compile archive-authorized-videos.py
+      - run: python -m unittest test_authorized_video_archive.py
       - name: Verify private target
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
