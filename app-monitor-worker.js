@@ -173,7 +173,7 @@ async function appMonitorRoute(request,env,headers,url){
   }
   if(url.pathname.startsWith('/app-monitor/tang/')){
     const session=await appMonitorSession(request,env);
-    return handleTangPrivateRoute(request,env,headers,url,session);
+    return handleTangPrivateRoute(request,env,headers,url,session,fetch,ownerGoogleToken);
   }
   if(url.pathname.startsWith('/app-monitor/nvr/')){
     const session=await appMonitorSession(request,env);

@@ -65,3 +65,34 @@ test('invalid file uploads rejected, valid originals go to private fixed prefix'
  assert.equal((await call(path,pass,{method:'PUT',body:bytes,headers:{'Content-Length':'5'}},undefined,e)).status,200);
  assert.equal(stored.k,'_app-monitor/v2/private/tang/files/Tang-Math-Grade-K.zip');assert.equal(stored.bytes,5);
 });
+
+test('Tang Maths uses existing family Firestore with verified passkey, idempotent session and summary commits',async()=>{
+ const origin='https://nirav2000.github.io',e={FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'kk-syllabus'})},db=new Map(),token=async()=> 'mock-token';
+ const f=async(url,opts)=>{
+  assert.match(url,/^https:\/\/firestore\.googleapis\.com\/v1\/projects\/kk-syllabus\/databases\/\(default\)\/documents/);
+  assert.equal(opts.headers.Authorization,'Bearer mock-token');
+  if(url.endsWith(':commit')){
+   const {writes}=JSON.parse(opts.body);assert.equal(writes.length,2);
+   for(const w of writes){assert.match(w.update.name,/\/families\/[^/]+\/learners\/sai\/progress\/tang-math(?:-session-.*)?$/);const old=db.get(w.update.name);assert.deepEqual(w.currentDocument,old?{updateTime:old.updateTime}:{exists:false});}
+   for(const w of writes)db.set(w.update.name,{...w.update,updateTime:String(db.size)+':'+Date.now()});
+   return Response.json({writeResults:[{},{}]});
+  }
+  if(url.endsWith(':runQuery')){
+   const q=JSON.parse(opts.body).structuredQuery;assert.equal(q.limit,30);assert.equal(q.orderBy[0].field.fieldPath,'__name__');
+   return Response.json([...db.values()].filter(x=>x.name.includes('/tang-math-session-')).map(document=>({document})));
+  }
+  const name=url.split('/v1/')[1];const doc=db.get(name);
+  return doc?Response.json(doc):Response.json({}, {status:404});
+ };
+ const invoke=(suffix='',opts={},session=pass)=>{const u=new URL('https://example.test/app-monitor/tang/progress'+suffix);return route(new Request(u,{...opts,headers:{Origin:origin,...opts.headers}}),e,{},u,session,f,token)};
+ assert.equal((await invoke('',{},null)).status,401);
+ assert.equal((await invoke('',{},{ok:true,record:{method:'recovery'}})).status,403);
+ assert.deepEqual((await(await invoke()).json()).lessons,{});
+ const now=Date.now(),v={id:now+'-'+ 'a'.repeat(24),lesson:'g4l014',source:'generator',status:'completed',startedAt:now-3000,updatedAt:now,activeMs:3000,mode:'practice',page:1,problems:[{at:now,ms:2500,correct:true,attempt:1}]};
+ const save=()=>invoke('',{method:'POST',body:JSON.stringify(v)});
+ const a=await save();assert.equal(a.status,200);assert.equal((await a.json()).summary.medianMs,2500);
+ assert.equal((await save()).status,200);assert.equal(db.size,2);
+ const b=await(await invoke()).json();assert.equal(b.storage,'firestore');assert.equal(b.lessons[v.lesson].page,1);assert.equal(b.completed[v.lesson],now);
+ const h=await(await invoke('?lesson=g4l014')).json();assert.equal(h.history[v.id].problems[0].ms,2500);
+ assert.equal((await invoke('?lesson=../../other')).status,400);
+});
