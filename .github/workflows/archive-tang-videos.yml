@@ -1,8 +1,6 @@
 name: Tang Math - authorized private video download queue
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 3 * * *'
   push:
     branches: [main]
     paths:
@@ -25,7 +23,7 @@ jobs:
           python-version: '3.12'
       - run: cd resource-storage/v1 && python -m unittest test_authorized_video_archive.py
   batch:
-    if: vars.TANG_VIDEO_ARCHIVE_ENABLED != 'false' && (github.event_name != 'push' || contains(github.event.head_commit.message, '[start-tang-video-archive]'))
+    if: github.event_name == 'workflow_dispatch' && vars.TANG_VIDEO_ARCHIVE_ENABLED != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:
