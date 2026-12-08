@@ -1,4 +1,5 @@
 import {verifyImportToken} from "./github-import-auth.mjs";
+import {createRemoteJWKSet,jwtVerify} from "jose";
 // Fixed, owner-only snapshot endpoint. Independent of the App Monitor deployment.
 export const ORIGIN="https://nirav2000.github.io";
 const AUTH_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session";
@@ -52,6 +53,55 @@ async function importGithub(request,env,h){
  }catch{return reply(503,"Private import unavailable",h)}
 }
 
+
+ // Fixed, write-only transfer of the two previously captured private files.
+ // This never fetches publisher content, accepts arbitrary objects, or grants read access.
+ const MEDIA_ROOT="https://tang-generator-v311-private.nirav2000-github.workers.dev";
+ const MEDIA_ISSUER="https://token.actions.githubusercontent.com";
+ const MEDIA_JWKS=createRemoteJWKSet(new URL(MEDIA_ISSUER+"/.well-known/jwks"),{timeoutDuration:5000});
+ const MEDIA_REPO="nirav2000/Biz",MEDIA_REF="refs/heads/main";
+ const MEDIA_SOURCE=Object.freeze({
+   "/import/images/zip":{key:"tang-media/staged/a436dd006a2c3bddbce002bdee7d530b2bd454b8bea50286ccad69e6144d5bad.zip",size:2831970,hash:"a436dd006a2c3bddbce002bdee7d530b2bd454b8bea50286ccad69e6144d5bad",algorithm:"SHA-256",type:"application/zip"},
+   "/import/images/manifest":{key:"tang-media/staged/7f0e0c8daa9f5a36197844f52a54ae145ea75c4f.json",size:135099,hash:"7f0e0c8daa9f5a36197844f52a54ae145ea75c4f",algorithm:"git-blob",type:"application/json"}
+ });
+ export async function verifySavedImageImport(token,keyResolver=MEDIA_JWKS){
+   if(typeof token!=="string"||token.length>16000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))return false;
+   try{
+     const {payload:p}=await jwtVerify(token,keyResolver,{issuer:MEDIA_ISSUER,audience:MEDIA_ROOT+"/import/images",algorithms:["RS256"],requiredClaims:["exp","iat","nbf","sub"],maxTokenAge:"10m",clockTolerance:5});
+     return p.repository===MEDIA_REPO&&String(p.repository_id)==="1438232824"&&String(p.repository_owner_id)==="11192953"&&p.repository_visibility==="private"&&p.ref===MEDIA_REF&&p.workflow_ref===MEDIA_REPO+"/.github/workflows/tang-import-saved-images.yml@"+MEDIA_REF&&["push","workflow_dispatch"].includes(p.event_name)&&p.runner_environment==="github-hosted"&&["repo:"+MEDIA_REPO+":ref:"+MEDIA_REF,"repo:nirav2000@11192953/Biz@1438232824:ref:"+MEDIA_REF].includes(p.sub);
+   }catch{return false}
+ }
+ async function mediaFingerprint(bytes,spec){
+   let algorithm=spec.algorithm;
+   if(algorithm==="git-blob"){
+     const prefix=new TextEncoder().encode("blob "+bytes.byteLength+"\0");
+     const full=new Uint8Array(prefix.length+bytes.byteLength);full.set(prefix);full.set(bytes,prefix.length);
+     bytes=full;algorithm="SHA-1";
+   }
+   return Array.from(new Uint8Array(await crypto.subtle.digest(algorithm,bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+ }
+ async function importSavedImages(request,env,h,path){
+   if(request.method!=="PUT")return reply(405,"Method not allowed",h);
+   if(request.headers.has("Origin"))return reply(403,"Server-to-server import only",h);
+   const token=/^Bearer ([A-Za-z0-9_.-]+)$/.exec(request.headers.get("Authorization")||"")?.[1];
+   if(!await verifySavedImageImport(token))return reply(401,"Import authentication required",h);
+   const spec=MEDIA_SOURCE[path];
+   if(!env.RESOURCE_BUCKET)return reply(503,"Private archive storage unavailable",h);
+   if(request.headers.get("Content-Type")!==spec.type||Number(request.headers.get("Content-Length"))!==spec.size||!request.body)return reply(400,"Unexpected source type or length",h);
+   try{
+     const reader=request.body.getReader(),bytes=new Uint8Array(spec.size);let n=0;
+     try{while(true){const {value,done}=await reader.read();if(done)break;if(n+value.length>spec.size){await reader.cancel();return reply(400,"Unexpected length",h)}bytes.set(value,n);n+=value.length}}finally{reader.releaseLock()}
+     if(n!==spec.size||await mediaFingerprint(bytes,spec)!==spec.hash)return reply(400,"Captured source fingerprint mismatch",h);
+     if(!await verifySavedImageImport(token))return reply(401,"Import authentication expired",h);
+     const old=await env.RESOURCE_BUCKET.head(spec.key);
+     if(old&&(old.size!==spec.size||old.customMetadata?.fingerprint!==spec.hash))return reply(409,"Existing immutable capture differs",h);
+     if(!old)await env.RESOURCE_BUCKET.put(spec.key,bytes,{httpMetadata:{contentType:spec.type},customMetadata:{fingerprint:spec.hash}});
+     const stored=await env.RESOURCE_BUCKET.get(spec.key);
+     if(!stored||stored.size!==spec.size||await mediaFingerprint(new Uint8Array(await stored.arrayBuffer()),spec)!==spec.hash)return reply(503,"Capture read-back failed",h);
+     return Response.json({ok:true,verified:true,bytes:spec.size,fingerprint:spec.hash,alreadyPresent:!!old},{headers:h});
+   }catch{return reply(503,"Private capture import failed",h)}
+ }
+
 export async function handle(request,env){
  const origin=request.headers.get("Origin"),h=headers(origin),path=new URL(request.url).pathname;
  if(origin!==null&&origin!==ORIGIN)return reply(403,"Origin denied",h);
@@ -62,6 +112,7 @@ export async function handle(request,env){
   return Response.json({ok:privateStorage&&auth,build:"tang-generator-v311-preview",privateStorage,auth,ready},{status:privateStorage&&auth?200:503,headers:h});
  }
  if(path==="/import/github")return importGithub(request,env,h);
+ if(Object.hasOwn(MEDIA_SOURCE,path))return importSavedImages(request,env,h,path);
  if(path!=="/generator")return reply(404,"Not found",h);
  if(request.method==="OPTIONS"){
   if(origin!==ORIGIN)return reply(403,"Origin denied",h);
