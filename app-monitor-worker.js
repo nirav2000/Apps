@@ -9,7 +9,7 @@ import { frenchFirebaseOwnerTokenRoute } from './french-teaching/v1/firebase-pas
 import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { observeAppMonitorSession, handleAppMonitorNotificationRoute } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
-const WORKER_BUILD='2026.12.07.tang-private-v2';
+const WORKER_BUILD='2026.12.08.inclass-notes-cors-v1';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({
@@ -163,7 +163,7 @@ async function appMonitorRoute(request,env,headers,url){
     if(!session.ok)return new Response('Unauthorized',{status:401,headers});
     if(session.record.method!=='passkey')return new Response('Administrator passkey required',{status:403,headers});
     if(request.method!=='GET')return new Response('Method not allowed',{status:405,headers});
-    return inclassFamilyNotesHealth(env,{getGoogleToken:ownerGoogleToken});
+    return inclassFamilyNotesHealth(env,{getGoogleToken:ownerGoogleToken,headers});
   }
   if(url.pathname==='/app-monitor/inclass/family-notes'){
     const session=await appMonitorSession(request,env);

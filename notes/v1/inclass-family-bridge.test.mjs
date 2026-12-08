@@ -50,3 +50,23 @@ test('Health endpoint distinguishes Google exchange and Firestore permissions',a
  assert.equal(denied.status,502);
  assert.equal((await denied.json()).stage,'firestore-permission-denied');
 });
+
+test('Every health stage preserves trusted CORS and no-store headers',async()=>{
+ const origin='https://nirav2000.github.io';
+ const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Cache-Control':'public'};
+ const cases=[
+  [{},{getGoogleToken:async()=>{throw Error('unexpected')}},503,'firebase-credential-missing'],
+  [env,{getGoogleToken:async()=>{throw Error('secret')}},503,'firebase-google-auth-failed'],
+  [env,{getGoogleToken:async()=> 'test',fetchImpl:async()=>{throw Error('network')}},502,'firestore-unreachable'],
+  [env,{getGoogleToken:async()=> 'test',fetchImpl:async()=>new Response(null,{status:403})},502,'firestore-permission-denied'],
+  [env,{getGoogleToken:async()=> 'test',fetchImpl:async()=>new Response(null,{status:500})},502,'firestore-read-failed'],
+  [env,{getGoogleToken:async()=> 'test',fetchImpl:async()=>new Response(null,{status:404})},200,'ready']
+ ];
+ for(const [e,deps,code,stage] of cases){
+  const response=await inclassFamilyNotesHealth(e,{...deps,headers:cors});
+  assert.equal(response.status,code);assert.equal(response.headers.get('Access-Control-Allow-Origin'),origin);
+  assert.equal(response.headers.get('Vary'),'Origin');assert.equal(response.headers.get('Cache-Control'),'no-store');
+  assert.equal((await response.json()).stage,stage);
+ }
+ assert.equal(cors['Cache-Control'],'public','Do not mutate the caller headers');
+});

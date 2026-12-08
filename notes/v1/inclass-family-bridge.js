@@ -97,8 +97,11 @@ export async function inclassFamilyNotesRoute(request,env,headers,url,{getGoogle
 // A private, non-destructive health check. The Worker must verify an App Monitor
 // administrator passkey session BEFORE invoking this handler. Never return
 // Firestore document contents, bearer tokens, service account data, or UIDs.
-export async function inclassFamilyNotesHealth(env,{getGoogleToken,fetchImpl=fetch}={}){
- const headers={'Cache-Control':'no-store'};
+export async function inclassFamilyNotesHealth(env,{getGoogleToken,fetchImpl=fetch,headers:routeHeaders={}}={}){
+ // Preserve the trusted Worker CORS headers on every health response, including
+ // Firebase failures. Never derive permissions from caller-provided origins.
+ const headers=new Headers(routeHeaders);
+ headers.set('Cache-Control','no-store');
  const status=(code,stage,detail)=>Response.json(
    {ok:code===200,service:'inclass-family-notes',stage,...(detail?{detail}:{})},
    {status:code,headers}
