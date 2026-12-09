@@ -1,10 +1,12 @@
-import {verifyImportToken} from "./github-import-auth.mjs";
+import {verifyImportToken,verifyV312ImportToken} from "./github-import-auth.mjs";
 import {createRemoteJWKSet,jwtVerify} from "jose";
 // Fixed, owner-only snapshot endpoint. Independent of the App Monitor deployment.
 export const ORIGIN="https://nirav2000.github.io";
 const AUTH_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session";
 export const SIZE=17004272,HASH="6c9a0f1de311aca15effc0144c0e910aaea4055e1737967a203db168571424d9";
 const OBJECT="tang-generator/v311/"+HASH+".html";
+export const V312=Object.freeze({size:17025549,hash:"b0123d4f0a03fa3e345644cee5fccc33bbce9074ea13d7cfb862dad52561b06c",object:"tang-generator/v312/b0123d4f0a03fa3e345644cee5fccc33bbce9074ea13d7cfb862dad52561b06c.html",verify:verifyV312ImportToken,filename:"Tang-Math-Offline-v312.html"});
+const V311=Object.freeze({size:SIZE,hash:HASH,object:OBJECT,verify:verifyImportToken,filename:"Tang-Math-Offline-v311.html"});
 const base={"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Vary":"Origin, X-App-Monitor-Session"};
 function headers(origin){return {...base,...(origin===ORIGIN?{"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Expose-Headers":"Content-Length"}:{})}}
 function reply(status,message,h){return Response.json({error:message},{status,headers:h})}
@@ -18,38 +20,38 @@ async function authorize(request,service){
   return d?.ok===true&&d.method==="passkey"&&Number.isFinite(expiry)&&expiry>Date.now();
  }catch{return false}
 }
-async function exactBody(request){
+async function exactBody(request,spec){
  if(!request.body)throw Error("missing body");
  const declared=request.headers.get("Content-Length");
- if(declared!==null&&Number(declared)!==SIZE)throw Error("length mismatch");
- const reader=request.body.getReader(),bytes=new Uint8Array(SIZE);let n=0;
- try{while(true){const {value,done}=await reader.read();if(done)break;if(n+value.length>SIZE){await reader.cancel();throw Error("oversize")};bytes.set(value,n);n+=value.length}}finally{reader.releaseLock()}
- if(n!==SIZE)throw Error("length mismatch");
+ if(declared!==null&&Number(declared)!==spec.size)throw Error("length mismatch");
+ const reader=request.body.getReader(),bytes=new Uint8Array(spec.size);let n=0;
+ try{while(true){const {value,done}=await reader.read();if(done)break;if(n+value.length>spec.size){await reader.cancel();throw Error("oversize")};bytes.set(value,n);n+=value.length}}finally{reader.releaseLock()}
+ if(n!==spec.size)throw Error("length mismatch");
  const digest=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(b=>b.toString(16).padStart(2,"0")).join("");
- if(digest!==HASH)throw Error("fingerprint mismatch");
+ if(digest!==spec.hash)throw Error("fingerprint mismatch");
  return bytes;
 }
 // A separate write-only import route, with no browser CORS and no private data in its response.
-async function importGithub(request,env,h){
+async function importGithub(request,env,h,spec=V311){
  if(request.method!=="PUT")return reply(405,"Method not allowed",h);
  if(request.headers.has("Origin"))return reply(403,"Server-to-server import only",h);
  const token=/^Bearer ([A-Za-z0-9_.-]+)$/.exec(request.headers.get("Authorization")||"")?.[1];
- if(!await verifyImportToken(token))return reply(401,"Import authentication required",h);
+ if(!await spec.verify(token))return reply(401,"Import authentication required",h);
  if(!env.RESOURCE_BUCKET)return reply(503,"Private archive storage not configured",h);
  if(!/^application\/octet-stream(?:;|$)/i.test(request.headers.get("Content-Type")||""))return reply(415,"Binary HTML artifact required",h);
  try{
-  let bytes;try{bytes=await exactBody(request)}catch{return reply(400,"Original snapshot size or SHA-256 does not match",h)}
-  if(!await verifyImportToken(token))return reply(401,"Import authentication expired",h);
-  const old=await env.RESOURCE_BUCKET.head(OBJECT);
-  if(old&&(old.size!==SIZE||old.customMetadata?.sha256!==HASH))return reply(409,"Existing archive integrity metadata mismatch",h);
-  if(!old)await env.RESOURCE_BUCKET.put(OBJECT,bytes,{httpMetadata:{contentType:"application/octet-stream"},customMetadata:{sha256:HASH}});
+  let bytes;try{bytes=await exactBody(request,spec)}catch{return reply(400,"Original snapshot size or SHA-256 does not match",h)}
+  if(!await spec.verify(token))return reply(401,"Import authentication expired",h);
+  const old=await env.RESOURCE_BUCKET.head(spec.object);
+  if(old&&(old.size!==spec.size||old.customMetadata?.sha256!==spec.hash))return reply(409,"Existing archive integrity metadata mismatch",h);
+  if(!old)await env.RESOURCE_BUCKET.put(spec.object,bytes,{httpMetadata:{contentType:"application/octet-stream"},customMetadata:{sha256:spec.hash}});
   // Independent full-byte read-back of the private object. No bytes leave this route.
-  const check=await env.RESOURCE_BUCKET.get(OBJECT);
-  if(!check||check.size!==SIZE||check.customMetadata?.sha256!==HASH)return reply(503,"Archive read-back failed",h);
+  const check=await env.RESOURCE_BUCKET.get(spec.object);
+  if(!check||check.size!==spec.size||check.customMetadata?.sha256!==spec.hash)return reply(503,"Archive read-back failed",h);
   const stored=await check.arrayBuffer();
   const digest=[...new Uint8Array(await crypto.subtle.digest("SHA-256",stored))].map(b=>b.toString(16).padStart(2,"0")).join("");
-  if(stored.byteLength!==SIZE||digest!==HASH)return reply(503,"Archive read-back integrity failed",h);
-  return Response.json({ok:true,sha256:HASH,size:SIZE,verified:true,alreadyPresent:!!old},{headers:h});
+  if(stored.byteLength!==spec.size||digest!==spec.hash)return reply(503,"Archive read-back integrity failed",h);
+  return Response.json({ok:true,sha256:spec.hash,size:spec.size,verified:true,alreadyPresent:!!old},{headers:h});
  }catch{return reply(503,"Private import unavailable",h)}
 }
 
@@ -105,15 +107,18 @@ async function importGithub(request,env,h){
 export async function handle(request,env){
  const origin=request.headers.get("Origin"),h=headers(origin),path=new URL(request.url).pathname;
  if(origin!==null&&origin!==ORIGIN)return reply(403,"Origin denied",h);
- if(path==="/health"&&request.method==="GET"){
+ if((path==="/health"||path==="/health-v312")&&request.method==="GET"){
+  const spec=path==="/health-v312"?V312:V311;
   let privateStorage=false,auth=false,ready=false;
-  try{const o=await env.RESOURCE_BUCKET.head(OBJECT);privateStorage=true;ready=o?.size===SIZE&&o?.customMetadata?.sha256===HASH}catch{}
+  try{const o=await env.RESOURCE_BUCKET.head(spec.object);privateStorage=true;ready=o?.size===spec.size&&o?.customMetadata?.sha256===spec.hash}catch{}
   try{const r=await env.APP_MONITOR_AUTH.fetch(new Request(AUTH_URL,{headers:{Origin:ORIGIN},redirect:"manual",cache:"no-store"}));auth=r.status===401}catch{}
-  return Response.json({ok:privateStorage&&auth,build:"tang-generator-v311-preview",privateStorage,auth,ready},{status:privateStorage&&auth?200:503,headers:h});
+  return Response.json({ok:privateStorage&&auth,build:path==="/health-v312"?"tang-generator-v312-preview":"tang-generator-v311-preview",privateStorage,auth,ready},{status:privateStorage&&auth?200:503,headers:h});
  }
  if(path==="/import/github")return importGithub(request,env,h);
+ if(path==="/import/v312")return importGithub(request,env,h,V312);
  if(Object.hasOwn(MEDIA_SOURCE,path))return importSavedImages(request,env,h,path);
- if(path!=="/generator")return reply(404,"Not found",h);
+ if(path!=="/generator"&&path!=="/generator-v312")return reply(404,"Not found",h);
+ const spec=path==="/generator-v312"?V312:V311;
  if(request.method==="OPTIONS"){
   if(origin!==ORIGIN)return reply(403,"Origin denied",h);
   return new Response(null,{status:204,headers:{...h,"Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"X-App-Monitor-Session, Content-Type","Access-Control-Max-Age":"600"}});
@@ -123,10 +128,10 @@ export async function handle(request,env){
  if(!env.RESOURCE_BUCKET)return reply(503,"Private archive storage not configured",h);
  try{
   if(request.method==="GET"){
-   const o=await env.RESOURCE_BUCKET.get(OBJECT);
+   const o=await env.RESOURCE_BUCKET.get(spec.object);
    if(!o)return reply(404,"Original snapshot not uploaded yet",h);
-   if(o.size!==SIZE||o.customMetadata?.sha256!==HASH||!o.body){await o.body?.cancel();return reply(503,"Archive integrity metadata mismatch",h)}
-   return new Response(o.body,{headers:{...h,"Content-Type":"application/octet-stream","Content-Length":String(SIZE),"Content-Disposition":"attachment; filename=\"Tang-Math-Offline-v311.html\"","Content-Security-Policy":"default-src 'none'; sandbox"}});
+   if(o.size!==spec.size||o.customMetadata?.sha256!==spec.hash||!o.body){await o.body?.cancel();return reply(503,"Archive integrity metadata mismatch",h)}
+   return new Response(o.body,{headers:{...h,"Content-Type":"application/octet-stream","Content-Length":String(spec.size),"Content-Disposition":"attachment; filename=\""+spec.filename+"\"","Content-Security-Policy":"default-src 'none'; sandbox"}});
   }
  }catch{return reply(503,"Private storage unavailable",h)}
 }

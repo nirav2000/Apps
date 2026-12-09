@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {handle,SIZE,HASH,ORIGIN} from './worker.mjs';
+import {handle,SIZE,HASH,ORIGIN,V312} from './worker.mjs';
 const token='a'.repeat(48), root='https://example.invalid';
 const session={fetch:async r=>{assert.equal(r.headers.get('X-App-Monitor-Session'),token);return Response.json({ok:true,method:'passkey',expiresAt:new Date(Date.now()+60000).toISOString()})}};
 let reads=0;
@@ -32,3 +32,5 @@ test('missing or inconsistent object fails closed',async()=>{
  assert.equal(r.status,status);
  }
 });
+
+test("v312 retains fixed private delivery and independent import route",async()=>{reads=0;assert.equal((await call("/generator-v312")).status,401);assert.equal((await call("/import/v312",{method:"PUT",body:"bad"})).status,401);assert.equal(reads,0);const e={...env,RESOURCE_BUCKET:{get:async k=>{assert.equal(k,V312.object);return {size:V312.size,customMetadata:{sha256:V312.hash},body:new Uint8Array([1])}}}};const r=await call("/generator-v312",{headers:{Origin:ORIGIN,"X-App-Monitor-Session":token}},e);assert.equal(r.status,200);assert.equal(r.headers.get("Content-Length"),String(V312.size));assert.match(r.headers.get("Content-Disposition"),/v312/);});
