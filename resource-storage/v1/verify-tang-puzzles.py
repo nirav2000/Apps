@@ -1,4 +1,4 @@
-"""Read-only verification of the current private Tang puzzle release. No PDF or ZIP downloads, no private index artifacts."""
+"""Read-only verification of private Tang puzzle and missing-curriculum releases. No PDF or ZIP downloads or private index artifacts."""
 import json, os, re, urllib.request, urllib.parse
 BUCKET="shared-resource-storage-private"
 COLLECTION="rd-tang-math-puzzles-2026"
@@ -18,14 +18,23 @@ def read(key,limit):
     return json.loads(b)
 def expected():
     return {f"{week:02d}{pack}{grade}{answer}.pdf" for week in range(1,20) for pack,count in (("tt1",6),("tt2",6),("tt3",6),("ww1",7)) for grade in range(count) for answer in ("","a")}
-def main():
-    p=read(PREFIX+"latest.json",4096)
+def expected_missing():
+    lesson={f"g{g}l{n:03d}a.pdf" for g in range(6) for n in range(1,136)}
+    unit={f"g{g}u{n:02d}{s}.pdf" for g in range(6) for n in range(1,13) for s in ("a","poda","bba","a1","a1a","a2","a2a","a3","a3a")+(("sa","saa") if g>=3 and n>=2 else ())}
+    cumulative={f"g{g}u{r}a3{s}.pdf" for g in range(6) for r in ("1-3","4-6","1-6","7-9","10-12","7-12") for s in ("","a")}
+    names=lesson|unit|cumulative
+    assert len(names)==1596
+    return names
+
+def verify(collection,wanted,expected_size=None):
+    prefix="resource-storage/"+collection+"/"
+    p=read(prefix+"latest.json",4096)
     v=p.get("version")
-    if p.get("schema")!=1 or p.get("collection")!=COLLECTION or not isinstance(v,str) or not re.fullmatch("[a-f0-9]{64}",v):raise ValueError("Invalid private release pointer")
-    root=PREFIX+v+"/"
+    if p.get("schema")!=1 or p.get("collection")!=collection or not isinstance(v,str) or not re.fullmatch("[a-f0-9]{64}",v):raise ValueError("Invalid private release pointer")
+    root=prefix+v+"/"
     index=read(root+"index.json",2*1024*1024)
     size=index.get("archiveSize")
-    if index.get("schema")!=1 or index.get("collection")!=COLLECTION or index.get("version")!=v or type(size)!=int or not 0<size<=1024**3:raise ValueError("Index does not match release pointer")
+    if index.get("schema")!=1 or index.get("collection")!=collection or index.get("version")!=v or type(size)!=int or not 0<size<=1024**3:raise ValueError("Index does not match release pointer")
     entries=index.get("entries")
     if not isinstance(entries,dict):raise ValueError("Invalid entries")
     names=set();ranges=[]
@@ -39,7 +48,9 @@ def main():
             names.add(n)
     ranges.sort()
     if any(a[1]>b[0] for a,b in zip(ranges,ranges[1:])):raise ValueError("Overlapping resource ranges")
-    if names!=expected():raise ValueError("Puzzle coverage differs: "+str(len(names&expected()))+" of 950 expected; "+str(len(names-expected()))+" extra")
+    if names!=wanted:raise ValueError("Coverage differs: "+str(len(names&wanted))+" of "+str(len(wanted))+" expected; "+str(len(names-wanted))+" extra")
+    if len(entries)!=len(wanted)+1:raise ValueError("Unexpected additional or missing indexed entries")
+    if expected_size is not None and size!=expected_size:raise ValueError("Archive size differs from owner-reported upload")
     if "manifest.json" not in entries:raise ValueError("Manifest missing")
     # Read metadata listing only: the 600 MB archive itself is never fetched.
     with request(query={"prefix":root,"per_page":100}) as r:listing=json.load(r)
@@ -47,7 +58,21 @@ def main():
     files={o.get("key"):o for o in listing["result"]}
     obj=files.get(root+"archive.zip")
     if not obj or obj.get("size")!=size or root+"index.json" not in files:raise ValueError("Stored archive/index metadata does not match")
-    print(f"Verified: {len(names)} puzzle PDFs, {len(entries)} indexed entries, {size} archive bytes. 19 weeks; all 475 worksheet/answer pairs. No archive bytes fetched.")
+    if read(prefix+"latest.json",4096)!=p:raise ValueError("Release changed during verification")
+    print(f"Verified {collection}: {len(names)} PDFs, {len(entries)} indexed entries, {size} archive bytes. No archive bytes fetched.")
+
+def main():
+    verify(COLLECTION,expected())
+    verify("rd-tang-math-missing-pdfs-2026",expected_missing(),915121790)
+    # Confirm the new archive is not readable without an owner passkey.
+    import urllib.error
+    url="https://shared-resource-storage.nirav2000-github.workers.dev/resources/v1/rd-tang-math-missing-pdfs-2026/latest"
+    try:
+        with OPENER.open(urllib.request.Request(url,headers={"Origin":"https://nirav2000.github.io"}),timeout=15) as response:
+            raise ValueError("Unauthenticated resource request was unexpectedly accepted")
+    except urllib.error.HTTPError as e:
+        if e.code!=401:raise ValueError("New collection did not return the expected authentication challenge") from None
+    print("New collection unauthenticated access: 401.")
 if __name__=="__main__":
     try:main()
     except Exception as e:
