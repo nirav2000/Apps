@@ -128,3 +128,24 @@ test('immutable parent evidence is separately scoped, validates teaching anchors
  const result=await (await invoke()).json();assert.equal(result.entries.length,2);assert.equal(result.storage,'firestore');
  assert.ok(result.entries.every(x=>x.appId==='tang-math'&&x.concept==='g4l014'));
 });
+
+test('Pre-K and unscored game history are allowed without overwriting learning mastery',async()=>{
+ const e={FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'kk-syllabus'})},db=new Map();
+ const f=async(url,opts)=>{
+  if(url.endsWith(':commit')){for(const w of JSON.parse(opts.body).writes)db.set(w.update.name,{...w.update,updateTime:'2026-12-10T00:00:00Z'});return Response.json({writeResults:[{},{}]});}
+  if(url.endsWith(':runQuery'))return Response.json([...db.values()].filter(x=>x.name.includes('-session-g6l070-')).map(document=>({document})));
+  const d=db.get(url.split('/v1/')[1]);return d?Response.json(d):Response.json({}, {status:404});
+ };
+ const invoke=(body,suffix='')=>{const u=new URL('https://example.test/app-monitor/tang/progress'+suffix);return route(new Request(u,{method:body?'POST':'GET',headers:{Origin:'https://nirav2000.github.io'},...(body?{body:JSON.stringify(body)}:{})}),e,{},u,pass,f,async()=> 'mock-token')};
+ const now=Date.now(),v={id:now+'-'+'a'.repeat(24),lesson:'g6l070',source:'generator',status:'completed',startedAt:now-2000,updatedAt:now,activeMs:2000,page:1,mode:'teach',problems:[]};
+ assert.equal((await invoke({...v,lesson:'g6l071'})).status,400);
+ assert.equal((await invoke(v)).status,200);
+ const game={...v,id:now+'-'+'b'.repeat(24),source:'game',status:'paused'};
+ assert.equal((await invoke({...game,status:'completed'})).status,400);
+ assert.equal((await invoke({...game,problems:[{at:now,ms:1000,correct:true,attempt:1}]})).status,400);
+ assert.equal((await invoke(game)).status,200);
+ const q=await(await invoke()).json();assert.equal(q.lessons[v.lesson].source,'generator');assert.equal(q.completed[v.lesson],now);
+ const h=await(await invoke(null,'?lesson=g6l070')).json();assert.equal(h.history[game.id].source,'game');
+ const mark={lesson:'g6l070',id:now+'-'+'c'.repeat(24),phase:'teaching',at:now,correct:0,total:0,support:'unknown',novel:false,markerId:null};
+ assert.equal((await invoke(mark,'?evidence=1')).status,200);
+});

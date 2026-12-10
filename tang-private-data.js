@@ -162,7 +162,7 @@ export async function handleTangPrivateRoute(request,env,headers,url,session,fet
 // Tang Maths uses the existing owner-only kk-syllabus family progress collection.
 // Reuse the shared App Monitor Google token provider. No RTDB, custom tokens,
 // additional project, or security-rule changes.
-const LESSON=/^g[0-5]l(?:00[1-9]|0[1-9]\d|1[0-2]\d|13[0-5])$/;
+const LESSON=/^(?:g[0-5]l(?:00[1-9]|0[1-9]\d|1[0-2]\d|13[0-5])|g6l(?:00[1-9]|0[1-6]\d|070))$/;
 const SESSION=/^\d{13}-[a-f0-9]{24}$/;
 const FS_PROJECT='kk-syllabus';
 const FS_DATABASE='projects/'+FS_PROJECT+'/databases/(default)';
@@ -217,9 +217,11 @@ function summarize(v){
 }
 
 function validProgress(b){
- if(!b||!LESSON.test(b.lesson||'')||!SESSION.test(b.id||'')||!['started','paused','completed','difficult'].includes(b.status)||!['lesson','generator'].includes(b.source))return null;
+ if(!b||!LESSON.test(b.lesson||'')||!SESSION.test(b.id||'')||!['started','paused','completed','difficult'].includes(b.status)||!['lesson','generator','game','legacy'].includes(b.source))return null;
  const t=Date.now(),s=b.startedAt,u=b.updatedAt,a=b.activeMs;
  if(!Number.isSafeInteger(s)||s<1700000000000||s>t+300000||!Number.isSafeInteger(u)||u<s||u>t+300000||!Number.isSafeInteger(a)||a<0||a>Math.min(86400000,u-s+5000)||!Array.isArray(b.problems)||b.problems.length>300)return null;
+ // Game/legacy activity is engagement, not lesson completion or scored evidence.
+ if(['game','legacy'].includes(b.source)&&(b.status==='completed'||b.problems.length))return null;
  const problems=[];
  for(const p of b.problems){
   if(!p||!Number.isSafeInteger(p.at)||p.at<s||p.at>u+1000||!Number.isSafeInteger(p.ms)||p.ms<0||p.ms>86400000||typeof p.correct!=='boolean'||!Number.isInteger(p.attempt)||p.attempt<1||p.attempt>100)return null;
@@ -266,7 +268,7 @@ async function tangProgress(request,env,headers,url,f,getGoogleToken){
    if(prev&&(prev.app!=='tang-math'||prev.id!==v.id||prev.lesson!==v.lesson||prev.startedAt!==v.startedAt))return json({error:'Progress record conflict'},409,headers);
    if(prev&&(prev.activeMs>v.activeMs||prev.updatedAt>v.updatedAt||(prev.problems||[]).length>v.problems.length))return json({error:'Stale progress update'},409,headers);
    const state=unpackSummary(oldSummary);
-   if(!state.lessons[v.lesson]||state.lessons[v.lesson].updatedAt<=v.updatedAt)state.lessons[v.lesson]=summary;
+   if(!['game','legacy'].includes(v.source)&&(!state.lessons[v.lesson]||state.lessons[v.lesson].updatedAt<=v.updatedAt))state.lessons[v.lesson]=summary;
    if(v.status==='completed')state.completed[v.lesson]=Math.max(Number(state.completed[v.lesson]||0),v.updatedAt);
    const writes=[{update:doc(path,{app:'tang-math',schema:1,...v}),currentDocument:precondition(oldSession)},{update:doc(FS_SUMMARY,packSummary(state)),currentDocument:precondition(oldSummary)}];
    try{
@@ -301,7 +303,7 @@ function evidenceRow(v,taughtAt){
 async function tangEvidence(request,env,headers,url,f,getGoogleToken){
  try{
   const cursor=url.searchParams.get('cursor');
-  if(cursor!==null&&!/^g[0-5]l\d{3}-\d{13}-[a-f0-9]{24}$/.test(cursor))return json({error:'Invalid evidence cursor'},400,headers);
+  if(cursor!==null&&!/^g[0-6]l\d{3}-\d{13}-[a-f0-9]{24}$/.test(cursor))return json({error:'Invalid evidence cursor'},400,headers);
   let v;
   if(request.method==='POST'){
    const raw=await request.text();if(raw.length>4096)return json({error:'Evidence record too large'},413,headers);
