@@ -96,3 +96,35 @@ test('Tang Maths uses existing family Firestore with verified passkey, idempoten
  const h=await(await invoke('?lesson=g4l014')).json();assert.equal(h.history[v.id].problems[0].ms,2500);
  assert.equal((await invoke('?lesson=../../other')).status,400);
 });
+
+test('immutable parent evidence is separately scoped, validates teaching anchors and does not change session progress',async()=>{
+ const origin='https://nirav2000.github.io',e={FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'kk-syllabus'})},db=new Map(),token=async()=> 'mock-token';
+ const f=async(url,opts)=>{
+  if(url.endsWith(':commit')){
+   const {writes}=JSON.parse(opts.body);assert.equal(writes.length,1);
+   const w=writes[0];assert.match(w.update.name,/\/progress\/tang-math-evidence-g4l014-/);assert.deepEqual(w.currentDocument,{exists:false});
+   assert.ok(!db.has(w.update.name));db.set(w.update.name,w.update);return Response.json({writeResults:[{}]});
+  }
+  if(url.endsWith(':runQuery'))return Response.json([...db.values()].map(document=>({document})));
+  const d=db.get(url.split('/v1/')[1]);return d?Response.json(d):Response.json({}, {status:404});
+ };
+ const invoke=(body,session=pass)=>{
+  const u=new URL('https://example.test/app-monitor/tang/progress?evidence=1');
+  return route(new Request(u,{method:body?'POST':'GET',headers:{Origin:origin},...(body?{body:JSON.stringify(body)}:{})}),e,{},u,session,f,token);
+ };
+ const now=Date.now(),t=now-8*86400000,mark={lesson:'g4l014',id:t+'-'+'a'.repeat(24),phase:'teaching',at:t,correct:0,total:0,support:'unknown',novel:false,markerId:null};
+ assert.equal((await invoke(mark,null)).status,401);
+ assert.equal((await invoke(mark,{ok:true,record:{method:'recovery'}})).status,403);
+ assert.equal((await invoke(mark)).status,200);
+ assert.equal((await invoke(mark)).status,200);assert.equal(db.size,1);
+ const review={...mark,id:now+'-'+'b'.repeat(24),phase:'retrieval',at:now,correct:3,total:4,support:'none',markerId:mark.id};
+ assert.equal((await invoke({...review,markerId:null})).status,400);
+ assert.equal((await invoke({...review,markerId:now+'-'+'c'.repeat(24)})).status,400);
+ assert.equal((await invoke({...review,phase:'transfer',novel:false})).status,400);
+ const saved=await invoke(review);assert.equal(saved.status,200);assert.equal((await saved.json()).entry.taughtAt,t);
+ assert.equal((await invoke({...review,correct:2})).status,409);
+ assert.equal((await invoke(review)).status,200);
+ assert.equal(db.size,2);
+ const result=await (await invoke()).json();assert.equal(result.entries.length,2);assert.equal(result.storage,'firestore');
+ assert.ok(result.entries.every(x=>x.appId==='tang-math'&&x.concept==='g4l014'));
+});

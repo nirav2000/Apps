@@ -230,6 +230,7 @@ function validProgress(b){
 async function tangProgress(request,env,headers,url,f,getGoogleToken){
  if(request.headers.get('Origin')!=='https://nirav2000.github.io')return json({error:'Forbidden origin'},403,headers);
  if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed'},405,headers);
+ if(url.searchParams.get('evidence')==='1')return tangEvidence(request,env,headers,url,f,getGoogleToken);
  let v;
  if(request.method==='POST'){
   const raw=await request.text();if(raw.length>60000)return json({error:'Record too large'},413,headers);
@@ -275,4 +276,71 @@ async function tangProgress(request,env,headers,url,f,getGoogleToken){
   }
  }catch{return json({error:'Shared Firestore unavailable. No cloud save confirmed.'},503,headers)}
  return json({error:'Progress update conflict; retry'},409,headers);
+}
+
+/* Independent parent-observed learning evidence: immutable events, separate from
+ * ordinary session progress. Teaching time is resolved from a stored marker. */
+const EVIDENCE_PREFIX='tang-math-evidence-';
+const evidencePath=(lesson,id)=>FS_COLLECTION+'/'+EVIDENCE_PREFIX+lesson+'-'+id;
+const EVIDENCE_SUPPORT=['none','small-prompt','substantial-hint','worked-example','unknown'];
+function validEvidence(b){
+ if(!b||!LESSON.test(b.lesson||'')||!SESSION.test(b.id||'')||
+ !['teaching','diagnostic','practice','retrieval','transfer'].includes(b.phase)||
+ !EVIDENCE_SUPPORT.includes(b.support)||!Number.isSafeInteger(b.at)||b.at<1700000000000||b.at>Date.now()+300000||
+ !Number.isInteger(b.correct)||!Number.isInteger(b.total)||b.total<0||b.total>100||b.correct<0||b.correct>b.total||
+ typeof b.novel!=='boolean'||(b.markerId!==null&&!SESSION.test(b.markerId||'')))return null;
+ if(b.phase==='teaching'?(b.total!==0||b.support!=='unknown'||b.markerId!==null||b.novel):(b.total<1))return null;
+ if((b.phase==='retrieval'&&!b.markerId)||(b.phase==='transfer'&&!b.novel)||(b.phase!=='transfer'&&b.novel))return null;
+ return {lesson:b.lesson,id:b.id,phase:b.phase,at:b.at,correct:b.correct,total:b.total,support:b.support,novel:b.novel,markerId:b.markerId};
+}
+function evidenceRow(v,taughtAt){
+ return {schema:1,appId:'tang-math',accountId:'verified-owner',learnerId:'sai',id:v.id,concept:v.lesson,lesson:v.lesson,
+ phase:v.phase==='teaching'?'practice':v.phase,at:v.at,updatedAt:v.at,taughtAt,score:{correct:v.correct,total:v.total},support:v.support,
+ novel:v.novel,markerId:v.markerId,source:{kind:v.phase==='teaching'?'teaching-marker':'parent-check',ref:v.id}};
+}
+async function tangEvidence(request,env,headers,url,f,getGoogleToken){
+ try{
+  const cursor=url.searchParams.get('cursor');
+  if(cursor!==null&&!/^g[0-5]l\d{3}-\d{13}-[a-f0-9]{24}$/.test(cursor))return json({error:'Invalid evidence cursor'},400,headers);
+  let v;
+  if(request.method==='POST'){
+   const raw=await request.text();if(raw.length>4096)return json({error:'Evidence record too large'},413,headers);
+   try{v=validEvidence(JSON.parse(raw))}catch{}
+   if(!v)return json({error:'Invalid assessment evidence'},400,headers);
+  }
+  if(typeof getGoogleToken!=='function'||JSON.parse(env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON||'null')?.project_id!==FS_PROJECT)throw Error('Shared Firebase unavailable');
+  const token=await getGoogleToken(env);if(!token)throw Error('No Firebase authorisation');
+  if(request.method==='GET'){
+   const prefix=FS_ROOT+'/'+FS_COLLECTION+'/'+EVIDENCE_PREFIX;
+   const bound=(op,value)=>({fieldFilter:{field:{fieldPath:'__name__'},op,value:{referenceValue:value}}});
+   const query={from:[{collectionId:'progress'}],where:{compositeFilter:{op:'AND',filters:[bound('GREATER_THAN_OR_EQUAL',prefix),bound('LESS_THAN',prefix+'~')]}},orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:250};
+   if(cursor)query.startAt={values:[{referenceValue:prefix+cursor}],before:false};
+   const rows=await fsCall(f,token,'/'+FS_PARENT+':runQuery','POST',{structuredQuery:query});
+   const documents=(rows||[]).filter(x=>x.document).map(x=>x.document);
+   const entries=documents.map(d=>decodeFields(d.fields));
+   if(entries.some(x=>x.schema!==1||x.appId!=='tang-math'||x.learnerId!=='sai'||!LESSON.test(x.lesson||'')||!SESSION.test(x.id||'')))throw Error('Invalid evidence scope');
+   const next=documents.length===250?documents.at(-1).name.slice(prefix.length):null;
+   return json({ok:true,storage:'firestore',entries,next},200,headers);
+  }
+  let taughtAt=v.phase==='teaching'?v.at:null;
+  if(v.markerId){
+   const marker=await fsCall(f,token,'/'+evidencePath(v.lesson,v.markerId));
+   const m=marker?decodeFields(marker.fields):null;
+   if(!m||m.appId!=='tang-math'||m.lesson!==v.lesson||m.id!==v.markerId||m.source?.kind!=='teaching-marker'||m.at>v.at)return json({error:'Recorded teaching marker required'},400,headers);
+   taughtAt=m.at;
+  }
+  const row=evidenceRow(v,taughtAt),path=evidencePath(v.lesson,v.id);
+  for(let i=0;i<2;i++){
+   const old=await fsCall(f,token,'/'+path);
+   if(old){
+    const prior=decodeFields(old.fields);
+    const canonical=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
+    if(canonical(prior)!==canonical(row))return json({error:'Evidence ID conflict'},409,headers);
+    return json({ok:true,storage:'firestore',entry:prior},200,headers);
+   }
+   try{await fsCall(f,token,':commit','POST',{writes:[{update:doc(path,row),currentDocument:{exists:false}}]});return json({ok:true,storage:'firestore',entry:row},200,headers)}
+   catch(e){if(e.conflict&&i===0)continue;throw e}
+  }
+ }catch{return json({error:'Assessment evidence unavailable. No cloud save confirmed.'},503,headers)}
+ return json({error:'Assessment evidence conflict; retry'},409,headers);
 }
