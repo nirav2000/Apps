@@ -1,6 +1,7 @@
 // Owner-only deployment of the shared resource service. App Monitor is a
 // separate, unchanged authentication authority; never copy its secrets.
 import { createResourceHandler } from "./handler.mjs";
+import { handleResourcePublish, isDownloaderCollection } from "./publish-handler.mjs";
 const SESSION_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session";
 const ORIGIN="https://nirav2000.github.io";
 const ID=/^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -51,6 +52,7 @@ export default {
       if(!Array.isArray(collections)||!collections.every(x=>typeof x==="string"&&ID.test(x))||!env.RESOURCE_BUCKET||!env.APP_MONITOR_AUTH?.fetch)throw Error();
     }catch{return new Response("Service not configured",{status:503,headers:{"Cache-Control":"no-store"}})}
     const path=new URL(request.url).pathname;
+    if(path.startsWith("/resource-publish/v1/"))return handleResourcePublish(request,env,verifyPasskeySession);
     if(path==="/tang-video-archive/v1/usage")return videoUsage(request,env);
     if(path==="/health"&&request.method==="GET"){
       // No account or collection details disclosed; do not read private objects.
@@ -63,7 +65,7 @@ export default {
     }
     const handler=createResourceHandler({bucket:env.RESOURCE_BUCKET,allowedOrigins:[ORIGIN],
       authorize:async(req,collection)=>{
-        if(!collections.includes(collection))return false;
+        if(!collections.includes(collection)&&!isDownloaderCollection(collection))return false;
         return verifyPasskeySession(req,env.APP_MONITOR_AUTH);
       }});
     return handler(request);

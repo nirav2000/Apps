@@ -1,0 +1,45 @@
+"use strict";
+const $=id=>document.getElementById(id);
+const auth=AppsPasskeyAuth.create({baseUrl:"https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor",sessionStoreKey:"app-monitor.admin-session.v2"});
+const base="https://shared-resource-storage.nirav2000-github.workers.dev/resource-publish/v1/";
+let busy=false,ready=false,cancelled=false;
+function status(s){$("status").textContent=s}
+function buttons(){$("publish").disabled=busy||!ready||!$("permission").checked||!$("archive").files.length||!$("index").files.length;$("abort").disabled=!busy;$("login").disabled=busy}
+async function verify(){const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";buttons();return ready}
+$("login").onclick=async()=>{try{await auth.passkeyLogin();await verify()}catch{$("authStatus").textContent="Passkey sign-in failed"}};
+for(const id of ["archive","index","permission"])$(id).onchange=buttons;
+$("abort").onclick=()=>{cancelled=true;status("Cancellation requested; finishing current request.")};
+async function call(path,method,body,uploadId){
+ const h={Authorization:"Bearer "+auth.session.token};
+ if(uploadId)h["X-Upload-Id"]=uploadId;
+ if(!(body instanceof Blob)){h["Content-Type"]="application/json";body=JSON.stringify(body)}
+ const r=await fetch(base+path,{method,headers:h,body,cache:"no-store",redirect:"error"});
+ const d=await r.json().catch(()=>({error:"HTTP "+r.status}));
+ if(!r.ok)throw Error(d.error||"HTTP "+r.status);return d;
+}
+$("publish").onclick=async()=>{
+ if(busy)return;busy=true;cancelled=false;buttons();let path,upload;
+ try{
+  if(!await verify())throw Error("Passkey required");
+  const file=$("archive").files[0],idxFile=$("index").files[0];
+  if(!idxFile||idxFile.size>2*1024*1024)throw Error("Invalid index file");
+  const i=JSON.parse(await idxFile.text());
+  if(i.schema!==1||!/^rd-[a-z0-9][a-z0-9_-]{0,59}$/.test(i.collection)||!/^[a-f0-9]{64}$/.test(i.version)||i.archiveSize!==file.size||file.size>1024**3||file.size<1)throw Error("Archive and index do not match");
+  if(!confirm("Publish "+i.collection+" ("+Math.round(file.size/1024/1024)+" MiB) to private R2?"))return;
+  path=i.collection+"/"+i.version+"/";status("Starting staged upload...");upload=await call(path+"begin","POST",{archiveSize:file.size});
+  if(upload.partSize!==8*1024*1024)throw Error("Unexpected part size");
+  const parts=[];$("bar").max=file.size;$("bar").value=0;
+  for(let p=0;p<file.size;p+=upload.partSize){
+   if(cancelled)throw Error("Cancelled");
+   const n=parts.length+1;status("Uploading part "+n+" of "+Math.ceil(file.size/upload.partSize));
+   parts.push(await call(path+"part/"+upload.id+"/"+n,"PUT",file.slice(p,p+upload.partSize),upload.uploadId));
+   $("bar").value=Math.min(p+upload.partSize,file.size);
+  }
+  if(cancelled)throw Error("Cancelled");
+  status("Verifying archive and committing private version...");
+  const result=await call(path+"finish/"+upload.id,"POST",{index:i,parts},upload.uploadId);upload=null;
+  status("Published and verified: "+result.collection+"\nVersion: "+result.version+"\n"+result.archiveSize+" bytes");
+ }catch(e){status(e.message);if(upload&&path){try{await call(path+"abort/"+upload.id,"POST",{},upload.uploadId)}catch{status(e.message+"\nStaged upload cleanup could not be confirmed.")}}}
+ finally{busy=false;buttons()}
+};
+auth.restoreSession();verify().catch(()=>{$("authStatus").textContent="Unable to verify session. Try signing in.";buttons()});

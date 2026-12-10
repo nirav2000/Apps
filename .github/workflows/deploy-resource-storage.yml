@@ -6,6 +6,8 @@ on:
     paths:
       - "resource-storage/v1/handler.mjs"
       - "resource-storage/v1/passkey-worker.mjs"
+      - "resource-storage/v1/publish-handler.mjs"
+      - "resource-storage/v1/publish-handler.test.mjs"
       - "resource-storage/v1/wrangler-owner.toml"
       - "resource-storage/v1/provision-private-bucket.mjs"
       - "resource-storage/v1/migrate-tang-r2.py"
@@ -36,7 +38,7 @@ jobs:
         run: |
           python -m unittest discover -s . -p 'test_*.py'
           node --check index.mjs
-          node --test handler.test.mjs passkey-worker.test.mjs
+          node --test handler.test.mjs passkey-worker.test.mjs publish-handler.test.mjs
       - name: Install isolated deploy tooling
         run: npm install --no-audit --no-fund
       - name: Create or verify dedicated private R2 bucket
@@ -67,6 +69,8 @@ jobs:
             code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$ROOT/resources/v1/tang-grade-4/$path")
             test "$code" = 401
           done
+          code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' -H 'Content-Type: application/json' -d '{"archiveSize":100}' "$ROOT/resource-publish/v1/rd-smoke/$V/begin")
+          test "$code" = 401
           echo "Private storage binding, shared authentication binding and protected routes verified."
       - name: Migrate existing private Tang R2 resources (copy only)
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' && contains(github.event.head_commit.message, 'Migrate existing Tang')
