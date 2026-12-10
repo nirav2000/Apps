@@ -1,0 +1,27 @@
+name: Verify private Tang puzzle archive metadata
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'resource-storage/v1/verify-tang-puzzles.py'
+      - '.github/workflows/verify-tang-puzzles.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify published pointer, coverage, offsets and archive metadata without downloading PDFs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 resource-storage/v1/verify-tang-puzzles.py
+      - name: Confirm archive remains private
+        run: |
+          set -euo pipefail
+          root=https://shared-resource-storage.nirav2000-github.workers.dev/resources/v1/rd-tang-math-puzzles-2026
+          code=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$root/latest")
+          test "$code" = 401
