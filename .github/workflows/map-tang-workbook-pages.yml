@@ -1,0 +1,22 @@
+name: Tang Math - verify saved workbook page navigation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'resource-storage/v1/map-tang-workbook-pages.py'
+      - '.github/workflows/map-tang-workbook-pages.yml'
+permissions:
+  contents: read
+jobs:
+  map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: command -v pdftotext && command -v pdfinfo
+      - name: Verify existing archive page maps without printing PDF text or paths
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 resource-storage/v1/map-tang-workbook-pages.py
