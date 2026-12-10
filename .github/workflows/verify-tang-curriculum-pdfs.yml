@@ -1,0 +1,21 @@
+name: Tang Math - reconcile private curriculum PDF indexes
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'resource-storage/v1/verify-tang-curriculum-pdfs.py'
+      - '.github/workflows/verify-tang-curriculum-pdfs.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact PDF reference coverage (metadata only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 resource-storage/v1/verify-tang-curriculum-pdfs.py
