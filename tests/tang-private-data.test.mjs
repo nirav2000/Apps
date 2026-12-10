@@ -140,12 +140,12 @@ test('Pre-K and unscored game history are allowed without overwriting learning m
  const now=Date.now(),v={id:now+'-'+'a'.repeat(24),lesson:'g6l070',source:'generator',status:'completed',startedAt:now-2000,updatedAt:now,activeMs:2000,page:1,mode:'teach',problems:[]};
  assert.equal((await invoke({...v,lesson:'g6l071'})).status,400);
  assert.equal((await invoke(v)).status,200);
- const game={...v,id:now+'-'+'b'.repeat(24),source:'game',status:'paused'};
+ const game={...v,id:now+'-'+'b'.repeat(24),source:'game',status:'paused',activityId:'18848',reportedComplete:true};
  assert.equal((await invoke({...game,status:'completed'})).status,400);
  assert.equal((await invoke({...game,problems:[{at:now,ms:1000,correct:true,attempt:1}]})).status,400);
  assert.equal((await invoke(game)).status,200);
  const q=await(await invoke()).json();assert.equal(q.lessons[v.lesson].source,'generator');assert.equal(q.completed[v.lesson],now);
- const h=await(await invoke(null,'?lesson=g6l070')).json();assert.equal(h.history[game.id].source,'game');
+ const h=await(await invoke(null,'?lesson=g6l070')).json();assert.equal(h.history[game.id].source,'game');assert.equal(h.history[game.id].activityId,'18848');assert.equal(h.history[game.id].reportedComplete,true);assert.equal(q.activity[v.lesson].activityId,'18848');assert.equal(q.activity[v.lesson].reportedComplete,true);
  const mark={lesson:'g6l070',id:now+'-'+'c'.repeat(24),phase:'teaching',at:now,correct:0,total:0,support:'unknown',novel:false,markerId:null};
  assert.equal((await invoke(mark,'?evidence=1')).status,200);
 });

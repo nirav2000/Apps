@@ -193,16 +193,16 @@ const decode=v=>{
 const decodeFields=fields=>Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decode(v)]));
 const fields=v=>Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]));
 const doc=(path,v)=>({name:FS_ROOT+'/'+path,fields:fields(v)});
-const emptySummary=()=>({app:'tang-math',schema:1,lessons:{},completed:{}});
+const emptySummary=()=>({app:'tang-math',schema:1,lessons:{},completed:{},activity:{}});
 function unpackSummary(d){
  if(!d)return emptySummary();
  const f=decodeFields(d.fields);
  if(f.app!=='tang-math'||f.schema!==1||typeof f.payload!=='string')throw Error('Invalid Tang Maths summary');
  const v=JSON.parse(f.payload);
  if(!v||typeof v.lessons!=='object'||!v.lessons||typeof v.completed!=='object'||!v.completed)throw Error('Invalid summary payload');
- return {...emptySummary(),lessons:v.lessons,completed:v.completed};
+ return {...emptySummary(),lessons:v.lessons,completed:v.completed,activity:v.activity&&typeof v.activity==='object'?v.activity:{}};
 }
-function packSummary(v){return {app:'tang-math',schema:1,payload:JSON.stringify({lessons:v.lessons,completed:v.completed})}}
+function packSummary(v){return {app:'tang-math',schema:1,payload:JSON.stringify({lessons:v.lessons,completed:v.completed,activity:v.activity})}}
 function precondition(d){return d?{updateTime:d.updateTime}:{exists:false}}
 async function fsCall(f,token,path,method='GET',body){
  const r=await f(FS_URL+path,{method,redirect:'manual',headers:{Authorization:'Bearer '+token,Accept:'application/json',...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -213,7 +213,7 @@ async function fsCall(f,token,path,method='GET',body){
 }
 function summarize(v){
  const times=v.problems.filter(p=>p.correct).map(p=>p.ms).sort((a,b)=>a-b);
- return {id:v.id,lesson:v.lesson,status:v.status,source:v.source,startedAt:v.startedAt,updatedAt:v.updatedAt,activeMs:v.activeMs,page:v.page,mode:v.mode,attempts:v.problems.length,correct:times.length,firstCorrect:v.problems.filter(p=>p.correct&&p.attempt===1).length,medianMs:times.length?Math.round((times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2):null,savedAt:v.savedAt};
+ return {id:v.id,lesson:v.lesson,status:v.status,source:v.source,startedAt:v.startedAt,updatedAt:v.updatedAt,activeMs:v.activeMs,page:v.page,mode:v.mode,attempts:v.problems.length,correct:times.length,firstCorrect:v.problems.filter(p=>p.correct&&p.attempt===1).length,medianMs:times.length?Math.round((times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2):null,savedAt:v.savedAt,activityId:v.activityId??null,reportedComplete:v.reportedComplete===true};
 }
 
 function validProgress(b){
@@ -222,12 +222,15 @@ function validProgress(b){
  if(!Number.isSafeInteger(s)||s<1700000000000||s>t+300000||!Number.isSafeInteger(u)||u<s||u>t+300000||!Number.isSafeInteger(a)||a<0||a>Math.min(86400000,u-s+5000)||!Array.isArray(b.problems)||b.problems.length>300)return null;
  // Game/legacy activity is engagement, not lesson completion or scored evidence.
  if(['game','legacy'].includes(b.source)&&(b.status==='completed'||b.problems.length))return null;
+ if(b.activityId!=null&&(!['game','legacy'].includes(b.source)||typeof b.activityId!=='string'||!(b.source==='game'?/^\d{1,10}$/:/^[a-z0-9-]{1,48}$/).test(b.activityId)))return null;
+ if(b.reportedComplete===true&&b.source!=='game')return null;
+ if(b.reportedComplete!=null&&typeof b.reportedComplete!=='boolean')return null;
  const problems=[];
  for(const p of b.problems){
   if(!p||!Number.isSafeInteger(p.at)||p.at<s||p.at>u+1000||!Number.isSafeInteger(p.ms)||p.ms<0||p.ms>86400000||typeof p.correct!=='boolean'||!Number.isInteger(p.attempt)||p.attempt<1||p.attempt>100)return null;
   problems.push({at:p.at,ms:p.ms,correct:p.correct,attempt:p.attempt});
  }
- return {id:b.id,lesson:b.lesson,status:b.status,source:b.source,startedAt:s,updatedAt:u,activeMs:a,problems,page:Number.isInteger(b.page)&&b.page>=0&&b.page<100?b.page:0,mode:b.mode==='practice'?'practice':'teach',savedAt:t};
+ return {id:b.id,lesson:b.lesson,status:b.status,source:b.source,startedAt:s,updatedAt:u,activeMs:a,problems,page:Number.isInteger(b.page)&&b.page>=0&&b.page<100?b.page:0,mode:b.mode==='practice'?'practice':'teach',savedAt:t,activityId:b.activityId??null,reportedComplete:b.source==='game'&&b.reportedComplete===true};
 }
 async function tangProgress(request,env,headers,url,f,getGoogleToken){
  if(request.headers.get('Origin')!=='https://nirav2000.github.io')return json({error:'Forbidden origin'},403,headers);
@@ -248,7 +251,7 @@ async function tangProgress(request,env,headers,url,f,getGoogleToken){
   if(request.method==='GET'){
    if(lesson===null){
     const state=unpackSummary(await fsCall(f,token,'/'+FS_SUMMARY));
-    return json({ok:true,storage:'firestore',lessons:state.lessons,completed:state.completed},200,headers);
+    return json({ok:true,storage:'firestore',lessons:state.lessons,completed:state.completed,activity:state.activity},200,headers);
    }
    // Document-ID range restricts this query to Tang Maths sessions for one lesson.
    // Uses the built-in document-name index, not an additional composite index.
@@ -265,10 +268,11 @@ async function tangProgress(request,env,headers,url,f,getGoogleToken){
   for(let i=0;i<3;i++){
    const [oldSession,oldSummary]=await Promise.all([fsCall(f,token,'/'+path),fsCall(f,token,'/'+FS_SUMMARY)]);
    const prev=oldSession?decodeFields(oldSession.fields):null;
-   if(prev&&(prev.app!=='tang-math'||prev.id!==v.id||prev.lesson!==v.lesson||prev.startedAt!==v.startedAt))return json({error:'Progress record conflict'},409,headers);
-   if(prev&&(prev.activeMs>v.activeMs||prev.updatedAt>v.updatedAt||(prev.problems||[]).length>v.problems.length))return json({error:'Stale progress update'},409,headers);
+   if(prev&&(prev.app!=='tang-math'||prev.id!==v.id||prev.lesson!==v.lesson||prev.startedAt!==v.startedAt||prev.source!==v.source||(prev.activityId??null)!==v.activityId))return json({error:'Progress record conflict'},409,headers);
+   if(prev&&(prev.activeMs>v.activeMs||prev.updatedAt>v.updatedAt||(prev.problems||[]).length>v.problems.length||(prev.reportedComplete===true&&!v.reportedComplete)))return json({error:'Stale progress update'},409,headers);
    const state=unpackSummary(oldSummary);
    if(!['game','legacy'].includes(v.source)&&(!state.lessons[v.lesson]||state.lessons[v.lesson].updatedAt<=v.updatedAt))state.lessons[v.lesson]=summary;
+   if(['game','legacy'].includes(v.source)&&(!state.activity[v.lesson]||state.activity[v.lesson].updatedAt<=v.updatedAt))state.activity[v.lesson]=summary;
    if(v.status==='completed')state.completed[v.lesson]=Math.max(Number(state.completed[v.lesson]||0),v.updatedAt);
    const writes=[{update:doc(path,{app:'tang-math',schema:1,...v}),currentDocument:precondition(oldSession)},{update:doc(FS_SUMMARY,packSummary(state)),currentDocument:precondition(oldSummary)}];
    try{
