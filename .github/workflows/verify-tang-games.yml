@@ -1,0 +1,40 @@
+name: Verify published private Tang Math games
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'resource-storage/v1/verify-tang-games.py'
+      - '.github/workflows/verify-tang-games.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'nirav2000/Apps'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    defaults:
+      run:
+        working-directory: resource-storage/v1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read back private archive and verify exact prepared version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python verify-tang-games.py
+      - name: Verify anonymous access remains denied
+        run: |
+          set -euo pipefail
+          root=https://shared-resource-storage.nirav2000-github.workers.dev/resources/v1/rd-tang-math-games
+          version=13fdbb4cae373b8351ab0be2cf3fd426c69bbeaaa173d215627d06f7b1f34c79
+          for path in latest "$version/index" "$version/archive" "$version/file/game-catalogue.json"; do
+            code=$(curl -sS --max-time 12 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$root/$path")
+            test "$code" = 401
+          done
+          echo 'PASS: anonymous pointer, index, archive and individual game catalogue access denied.'
