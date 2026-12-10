@@ -2,9 +2,9 @@
 const $=id=>document.getElementById(id);
 const auth=AppsPasskeyAuth.create({baseUrl:"https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor",sessionStoreKey:"app-monitor.admin-session.v2"});
 const base="https://shared-resource-storage.nirav2000-github.workers.dev/resource-publish/v1/";
-let busy=false,ready=false,cancelled=false;
+let busy=false,ready=false,cancelled=false,selectionValid=false,selectionEpoch=0;
 function status(s){$("status").textContent=s}
-function buttons(){$("publish").disabled=busy||!ready||!$("permission").checked||!$("archive").files.length||!$("index").files.length;$("abort").disabled=!busy;$("login").disabled=busy}
+function buttons(){$("publish").disabled=busy||!ready||!$("permission").checked||!selectionValid;$("abort").disabled=!busy;$("login").disabled=busy;$("archive").disabled=busy;$("index").disabled=busy;$("permission").disabled=busy}
 
 let monitorStarted=false;
 function startOwnerMonitor(){
@@ -17,7 +17,23 @@ function startOwnerMonitor(){
 }
 async function verify(){const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";if(ready)startOwnerMonitor();buttons();return ready}
 $("login").onclick=async()=>{try{await auth.passkeyLogin();await verify()}catch{$("authStatus").textContent="Passkey sign-in failed"}};
-for(const id of ["archive","index","permission"])$(id).onchange=buttons;
+async function readSelection(file,idxFile){
+ if(!file||!idxFile)throw Error("Select the ZIP and its matching index.");
+ if(idxFile.size>2*1024*1024)throw Error("Index file exceeds the 2 MiB limit.");
+ let i;try{i=JSON.parse(await idxFile.text())}catch{throw Error("The selected index is not valid JSON: "+idxFile.name)}
+ return ResourcePublishValidation.checkSelection(file,i);
+}
+async function previewSelection(){
+ const at=++selectionEpoch;selectionValid=false;buttons();
+ const file=$("archive").files[0],idxFile=$("index").files[0],out=$("selectionStatus");
+ if(!file||!idxFile){out.textContent="Select the ZIP and its matching index.";return}
+ out.textContent="Checking selected files...";
+ try{const i=await readSelection(file,idxFile);if(at!==selectionEpoch)return;selectionValid=true;out.textContent="Size match: "+file.name+" ("+ResourcePublishValidation.format(file.size)+")\nIndex: "+idxFile.name+"\nCollection: "+i.collection+" · "+Object.keys(i.entries).length+" indexed files\nFull checksum verification occurs before the private version is published."}
+ catch(e){if(at!==selectionEpoch)return;out.textContent="Index: "+idxFile.name+"\n"+e.message}
+ finally{if(at===selectionEpoch)buttons()}
+}
+for(const id of ["archive","index"])$(id).onchange=previewSelection;
+$("permission").onchange=buttons;
 $("abort").onclick=()=>{cancelled=true;status("Cancellation requested; finishing current request.")};
 async function call(path,method,body,uploadId){
  const h={Authorization:"Bearer "+auth.session.token};
@@ -32,9 +48,7 @@ $("publish").onclick=async()=>{
  try{
   if(!await verify())throw Error("Passkey required");
   const file=$("archive").files[0],idxFile=$("index").files[0];
-  if(!idxFile||idxFile.size>2*1024*1024)throw Error("Invalid index file");
-  const i=JSON.parse(await idxFile.text());
-  if(i.schema!==1||!/^rd-[a-z0-9][a-z0-9_-]{0,59}$/.test(i.collection)||!/^[a-f0-9]{64}$/.test(i.version)||i.archiveSize!==file.size||file.size>1024**3||file.size<1)throw Error("Archive and index do not match");
+  const i=await readSelection(file,idxFile);
   if(!confirm("Publish "+i.collection+" ("+Math.round(file.size/1024/1024)+" MiB) to private R2?"))return;
   path=i.collection+"/"+i.version+"/";status("Starting staged upload...");upload=await call(path+"begin","POST",{archiveSize:file.size});
   if(upload.partSize!==8*1024*1024)throw Error("Unexpected part size");
