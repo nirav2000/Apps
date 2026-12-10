@@ -54,12 +54,12 @@ def type_of(name):
 def main():
     try:
         bs=bucket_names()
-        print("BUCKETS "+json.dumps({"accountBucketCount":len(bs),"tangNamed":[b for b in bs if "tang" in b.lower()],"scope":"existing two private buckets plus Tang-named buckets"}),flush=True)
+        print("BUCKETS "+json.dumps({"accountBucketCount":len(bs),"tangNamed":[b for b in bs if "tang" in b.lower()],"scope":"all account bucket object metadata; only identified Tang archives inspected"}),flush=True)
     except Exception as e:
         bs=[]
         print("BUCKET_LIST_UNAVAILABLE "+type(e).__name__,flush=True)
     exact=set();errors=[]
-    for bucket in sorted(set([r2.SRC,r2.DST]+[b for b in bs if "tang" in b.lower()])):
+    for bucket in sorted(set([r2.SRC,r2.DST]+bs)):
         try:
             objs=r2.objects(bucket,"")
         except Exception as e:
@@ -68,8 +68,8 @@ def main():
         direct=[o for o in objs if basename(o["key"]) in EXPECTED]
         exact.update(basename(o["key"]) for o in direct)
         print("OBJECTS "+json.dumps({"bucket":bucket,"objects":len(objs),"tangObjects":len(relevant),"directExact":[basename(o["key"]) for o in direct],"tangPdfObjects":sum(o["key"].lower().endswith(".pdf") for o in relevant),"tangZipObjects":sum(o["key"].lower().endswith(".zip") for o in relevant)}),flush=True)
-        if bucket==r2.SRC:
-            # Audit retained originals independently of the migrated archives.
+        if relevant:
+            # Audit retained original grade/assessment ZIPs independently, wherever stored.
             with tempfile.TemporaryDirectory(prefix="tang-source-audit-") as temp:
                 for o in relevant:
                     k=o["key"];n=basename(k)
@@ -93,6 +93,21 @@ def main():
                 continue
             names=[basename(p) for p in idx.get("entries",{}) if p.lower().endswith(".pdf")]
             hits=sorted(set(names)&EXPECTED);exact.update(hits)
+            if collection=="tang-grade-pre-k":
+                expected_files=12
+                members=[(p,e) for p,e in idx.get("entries",{}).items() if basename(p) in ("blank-copy.pdf","answer-key.pdf")]
+                if len(members)!=expected_files:errors.append({"collection":collection,"error":"Pre-K members differ"})
+                else:
+                    with tempfile.TemporaryDirectory(prefix="tang-prek-verify-") as temp:
+                        zpath=Path(temp)/"archive.zip";archive_key=k.rsplit("/",1)[0]+"/archive.zip"
+                        r2.download(bucket,archive_key,zpath,100*1024*1024)
+                        assert hashlib.file_digest(zpath.open("rb"),"sha256").hexdigest()==idx["version"]
+                        with zipfile.ZipFile(zpath) as z:
+                            files=[]
+                            for p,e in members:
+                                data=z.read(p);assert len(data)==e["length"]
+                                files.append({"pathHash":hashlib.sha256(p.encode()).hexdigest(),"sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)})
+                            print("PREK_MEMBERS "+json.dumps(sorted(files,key=lambda f:f["pathHash"]),separators=(",",":")),flush=True)
             if "tang" in collection.lower() or hits:
                 print("INDEX "+json.dumps({"collection":collection,"version":idx.get("version"),"pdfs":len(names),"roles":dict(collections.Counter(type_of(p) for p in names)),"exact":hits}),flush=True)
     print("TOTAL "+json.dumps({"expected":len(EXPECTED),"exactFound":len(exact),"exactNames":sorted(exact),"errors":errors}),flush=True)
