@@ -1,0 +1,28 @@
+name: Audit scoped Pages publisher availability
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audit-pages-publisher.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Report presence of known scoped publisher configuration only
+        env:
+          PAGES_PUBLISH_TOKEN_PRESENT: ${{ secrets.PAGES_PUBLISH_TOKEN != '' }}
+          GPSITES_DEPLOY_TOKEN_PRESENT: ${{ secrets.GPSITES_DEPLOY_TOKEN != '' }}
+          PAGES_DEPLOY_APP_ID_PRESENT: ${{ vars.PAGES_DEPLOY_APP_ID != '' }}
+          PAGES_DEPLOY_APP_PRIVATE_KEY_PRESENT: ${{ secrets.PAGES_DEPLOY_APP_PRIVATE_KEY != '' }}
+          GPSITES_DEPLOY_APP_ID_PRESENT: ${{ vars.GPSITES_DEPLOY_APP_ID != '' }}
+          GPSITES_DEPLOY_APP_PRIVATE_KEY_PRESENT: ${{ secrets.GPSITES_DEPLOY_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          for name in PAGES_PUBLISH_TOKEN GPSITES_DEPLOY_TOKEN PAGES_DEPLOY_APP_ID PAGES_DEPLOY_APP_PRIVATE_KEY GPSITES_DEPLOY_APP_ID GPSITES_DEPLOY_APP_PRIVATE_KEY; do
+            var="${name}_PRESENT"
+            printf '%s configured: %s\n' "$name" "${!var}"
+          done
+          echo 'This check neither reads nor exports secret values and does not modify external repositories.'
