@@ -52,9 +52,9 @@ def main():
                     data=z.read(path);pages=textpages(data,root);ns=list(dict.fromkeys(ids(pages[1]))) if len(pages)>2 else []
                     if not ns or ns!=list(range(ns[0],ns[-1]+1)) or not 1<=ns[0]<=ns[-1]<=135 or len(pages)!=2+5*len(ns) or seen.intersection(ns):
                         errors.append({"tocCount":len(ns),"pages":len(pages),"reason":"TOC or page count"});continue
-                    matches=0;verified=[]
+                    matches=0;verified=[];sections=[]
                     for i,n in enumerate(ns):
-                        marked=set(ids(pages[5+5*i]))
+                        marked=set(ids(pages[5+5*i])); block=pages[2+5*i:7+5*i]; sections.append({"lesson":n,"first":3+5*i,"last":7+5*i,"markers":[ids(p) for p in block],"roles":[{"answer":bool(re.search(r"(?im)^\s*(?:answer(?: key|s)?|solutions)\b",p)),"assessment":bool(re.search(r"(?im)^\s*(?:assessment|unit test|quiz|review)\b",p))} for p in block]})
                         if marked=={n} or (n<10 and marked=={int(str(n)*2)}):matches+=1;verified.append(n)
                     if matches!=len(ns):
                         errors.append({"first":ns[0],"last":ns[-1],"matched":matches,"reason":"lesson end marker"})
@@ -63,10 +63,11 @@ def main():
                         if candidate==path or PurePosixPath(candidate).parent!=PurePosixPath(path).parent:continue
                         name=norm(PurePosixPath(candidate).name)
                         role="pod" if ("problem" in name or "problems" in name) and "day" in name else "bb" if "brain" in name and ("builder" in name or "builders" in name) else None
-                        if role:siblings.append(item(candidate,role))
+                        if role:
+                            data2=z.read(candidate); pp=textpages(data2,root); row2=item(candidate,role,data2,pp); row2["markers"]=[{"page":j+1,"lessons":ids(p),"answer":bool(re.search(r"(?im)^\s*(?:answer(?: key|s)?|solutions)\b",p)),"assessment":bool(re.search(r"(?im)^\s*(?:assessment|unit test|quiz|review)\b",p))} for j,p in enumerate(pp)];siblings.append(row2)
                         else:other["unclassified_sibling"]+=1
                     row=item(path,"workbook",data,pages)
-                    row.update({"first":ns[0],"last":ns[-1],"start":3,"stride":5,"endMarkers":matches,"verified":verified,"related":siblings,
+                    row.update({"first":ns[0],"last":ns[-1],"start":3,"stride":5,"endMarkers":matches,"verified":verified,"sections":sections,"related":siblings,
                         "answerKeyHeadings":sum(bool(re.search(r"(?im)^\s*(?:answer key|answers)\s*$",p)) for p in pages)})
                     seen.update(ns);result.append(row)
             result.sort(key=lambda x:x["first"])
