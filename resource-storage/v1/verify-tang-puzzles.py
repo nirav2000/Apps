@@ -64,15 +64,15 @@ def verify(collection,wanted,expected_size=None):
 def main():
     verify(COLLECTION,expected())
     verify("rd-tang-math-missing-pdfs-2026",expected_missing(),915121790)
-    # Confirm the new archive is not readable without an owner passkey.
-    import urllib.error
+    # Match the established curl-based worker check rather than urllib's default client.
+    # A successful anonymous response must never be accepted.
+    import subprocess
     url="https://shared-resource-storage.nirav2000-github.workers.dev/resources/v1/rd-tang-math-missing-pdfs-2026/latest"
-    try:
-        with OPENER.open(urllib.request.Request(url,headers={"Origin":"https://nirav2000.github.io"}),timeout=15) as response:
-            raise ValueError("Unauthenticated resource request was unexpectedly accepted")
-    except urllib.error.HTTPError as e:
-        if e.code!=401:raise ValueError("New collection did not return the expected authentication challenge") from None
+    result=subprocess.run(["curl","-sS","--max-time","15","-o","/dev/null","-w","%{http_code}","-H","Origin: https://nirav2000.github.io",url],capture_output=True,text=True,timeout=20)
+    status=result.stdout.strip()
+    if result.returncode or status!="401":raise ValueError("New collection authentication challenge: HTTP "+(status if re.fullmatch(r"[0-9]{3}",status) else "unavailable"))
     print("New collection unauthenticated access: 401.")
+
 if __name__=="__main__":
     try:main()
     except Exception as e:
