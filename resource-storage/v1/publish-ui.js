@@ -5,7 +5,17 @@ const base="https://shared-resource-storage.nirav2000-github.workers.dev/resourc
 let busy=false,ready=false,cancelled=false;
 function status(s){$("status").textContent=s}
 function buttons(){$("publish").disabled=busy||!ready||!$("permission").checked||!$("archive").files.length||!$("index").files.length;$("abort").disabled=!busy;$("login").disabled=busy}
-async function verify(){const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";buttons();return ready}
+
+let monitorStarted=false;
+function startOwnerMonitor(){
+ if(monitorStarted)return;
+ monitorStarted=true;window.APP_MONITOR_APP="resource-downloader";
+ // Only the verified publisher page is monitored; never send acquisition URLs, filenames, or auth tokens.
+ const script=document.createElement("script");script.src="../../app-monitor.js";
+ script.onload=()=>window.AppMonitor?.identify({provider:"passkey",authState:"verified"});
+ document.head.appendChild(script);
+}
+async function verify(){const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";if(ready)startOwnerMonitor();buttons();return ready}
 $("login").onclick=async()=>{try{await auth.passkeyLogin();await verify()}catch{$("authStatus").textContent="Passkey sign-in failed"}};
 for(const id of ["archive","index","permission"])$(id).onchange=buttons;
 $("abort").onclick=()=>{cancelled=true;status("Cancellation requested; finishing current request.")};

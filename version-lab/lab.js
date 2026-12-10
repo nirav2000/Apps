@@ -90,6 +90,25 @@ function badge(a){
 }
 async function loadRegistry(){
   const d=await fetch('./apps.json',{cache:'no-store'}).then(r=>r.json());registry=d.apps||[];
+  // Local/private Biz apps must not be baked into the public registry. Reuse
+  // the existing passkey-only catalogue, and expose scoped source history only.
+  try{
+    const s=getSession();
+    const r=await fetch(CLOUD+'/apps-catalog',{headers:{'X-App-Monitor-Session':s.token},cache:'no-store'});
+    if(r.ok){
+      const b=await r.json();
+      for(const a of b.apps||[]){
+        if(!['private','development'].includes(a.status)||registry.some(x=>x.appId===a.id)||
+           !/^[a-z0-9][a-z0-9-]{0,63}$/.test(a.id||'')||
+           !/^https:\/\/github\.com\/nirav2000\/Biz\/tree\/main\/ideas\/[a-z0-9][a-z0-9-]{0,63}$/.test(a.sourceUrl||''))continue;
+        registry.push({appId:a.id,name:a.title,repository:'nirav2000/Biz',
+          sourceUrl:a.sourceUrl,sourceHistoryUrl:a.sourceUrl.replace('/tree/main/','/commits/main/'),
+          managed:false,sourceOnly:true,status:'private-source-only',
+          notes:'Private app · scoped Git source history. No archived frontend or public snapshot.'});
+      }
+    }
+  }catch{/* Existing public app registry remains available if the private catalogue is unavailable. */}
+
   $('appGrid').innerHTML=registry.map(a=>'<article class="app-card" data-app="'+esc(a.appId)+'" role="button" tabindex="0" aria-pressed="false"><div class="top"><h3>'+esc(a.name||a.appId)+'</h3>'+badge(a)+'</div><p class="muted small">'+esc(a.notes||'')+'</p><div class="mono">'+esc(a.repository||'')+'</div></article>').join('');
   $('appGrid').querySelectorAll('[data-app]').forEach(c=>{
     c.onclick=()=>selectApp(c.dataset.app);
@@ -113,8 +132,8 @@ function selectApp(id){
   });
   $('appTitle').textContent=app.name||app.appId;
   $('appMeta').textContent=(app.managed?'Managed shared Version Lab':'Not yet managed by full shared Version Lab')+' · '+app.repository;
-  $('openLive').href=app.liveUrl;$('openLive').classList.remove('hidden');
-  $('openRepo').href='https://github.com/'+app.repository;$('openRepo').classList.remove('hidden');
+  if(app.liveUrl){$('openLive').href=app.liveUrl;$('openLive').classList.remove('hidden')}else{$('openLive').removeAttribute('href');$('openLive').classList.add('hidden')}
+  $('openRepo').href=app.sourceUrl||'https://github.com/'+app.repository;$('openRepo').classList.remove('hidden');
   ['releasePanel','comparePanel','decisionPanel'].forEach(panel=>$(panel)?.classList.add('hidden'));
   $('appStatus').innerHTML='<div class="timeline-item"><strong>Status</strong><div>'+esc(app.status||'unknown')+'</div></div>'+
     '<div class="timeline-item"><strong>Managed</strong><div>'+(app.managed?'Yes':'No — existing implementation remains untouched')+'</div></div>'+
@@ -127,6 +146,12 @@ function selectApp(id){
 }
 async function loadReleases(app,epoch){
   if(!app)return;
+  if(app.sourceOnly){
+    if(epoch!==selectionEpoch||selected?.appId!==app.appId)return;
+    setReleaseStatus('Private source history — no runnable snapshot');
+    $('appStatus').insertAdjacentHTML('beforeend','<div class="timeline-item"><strong>Source-only history</strong><div><a href="'+esc(app.sourceHistoryUrl)+'" target="_blank" rel="noopener">Open this app’s private Git history</a></div><div class="muted small">GitHub sign-in required. Full managed checkpoint backfill for private monorepo folders is not yet supported. No other Biz source is copied or exposed.</div></div>');
+    return;
+  }
   if(app.managed){
     try{
       const manifest=app.releaseManifest||app.liveUrl+'version-lab-data/releases.json';
