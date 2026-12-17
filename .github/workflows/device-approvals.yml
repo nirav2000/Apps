@@ -6,6 +6,8 @@ on:
     paths:
       - 'device-*.js'
       - 'device-*.mjs'
+      - 'device-approval.css'
+      - 'app-monitor.html'
       - '.github/workflows/device-approvals.yml'
 permissions:
   contents: read
@@ -22,6 +24,13 @@ jobs:
           node-version: '22'
       - run: node --test device-panel.test.mjs device-client.test.mjs device-approval.test.mjs resource-storage/v1/passkey-worker.test.mjs
       - run: npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
+      - name: Verify approval card on desktop and mobile
+        run: node device-panel.browser.test.mjs
+      - name: Save approval card screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: approval-card-screenshots
+          path: approval-card-screenshots/
       - name: Check live FrenchStories request and App Monitor sign-in controls without credentials
         run: |
           node --input-type=module <<'JS'
