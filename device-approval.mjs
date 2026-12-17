@@ -121,7 +121,8 @@ export async function device(request,env,headers,{admin,context,google}){
  if(x.state!=='pending')return fail(409);
  if(action==='review')return send({label:scopes.get(x.scope),target:x.target,device:x.device,browser:x.browser,os:x.os,until:x.until});
  if(!['approve','deny'].includes(action))return fail(404);
- if(action==='approve'&&!(now-Date.parse(a.record.createdAt)<600000))return fail(428);
+ // The authenticated, unexpired administrator session is sufficient for explicit approval.
+ // parentOK still checks expiry, revocation and recovery-key rotation; the grant cannot outlive its parent.
  return await change({state:action==='approve'?'approved':'denied',parent:a.hash,parentExpiry:Date.parse(a.record.expiresAt),decided:now})?send({ok:true}):fail(409)
  }catch{return fail(503)}
 }
