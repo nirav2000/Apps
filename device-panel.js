@@ -25,14 +25,30 @@
   }
   if(!list.children.length)list.textContent='No active app approvals.'
  }
+ function element(tag,cls,text){
+  const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el
+ }
  function describe(row,x){
-  const title=document.createElement('strong');title.textContent=x.phrase||x.code.toUpperCase().match(/.{5}/g).join(' ');title.style.cssText='display:block;font-size:22px;color:#102033;letter-spacing:.35px;margin-bottom:6px';
-  const app=document.createElement('div');app.textContent=x.label;
-  const meta=document.createElement('div');meta.className='small muted';meta.textContent=[x.target,x.device,x.browser,x.os,'Expires '+new Date(x.until).toLocaleTimeString()].filter(Boolean).join(' · ');
-  row.append(title,app,meta);
+  row.className='approval-request';
+  const [app,...permission]=String(x.label||'App').split(' · ');
+  const header=element('div','approval-request__header');
+  const identity=element('div','approval-request__identity');
+  const icon=element('span','approval-request__device-icon');icon.ariaHidden='true';
+  const details=element('div','approval-request__details');
+  details.append(element('div','approval-request__app',app));
+  const device=[x.device,x.browser,x.os,'Expires '+new Date(x.until).toLocaleTimeString()].filter(Boolean).join(' · ');
+  if(device)details.append(element('div','approval-request__meta',device));
+  identity.append(icon,details);
+  header.append(identity,element('span','approval-request__pending','Pending'));
+  row.append(header);
+  const scope=[permission.join(' · '),x.target].filter(Boolean).join(' · ');
+  if(scope)row.append(element('div','approval-request__scope',scope));
+  const words=element('div','approval-request__words');
+  words.append(element('div','approval-request__hint','Match the words on your device'),element('strong','approval-request__phrase',x.phrase||x.code.toUpperCase().match(/.{5}/g).join(' ')));
+  row.append(words);
  }
  function decisionButtons(row,x,manual=false){
-  const actions=document.createElement('div');actions.className='auth-actions';actions.style.marginTop='10px';
+  const actions=document.createElement('div');actions.className='approval-request__actions';
   for(const action of ['approve','deny']){
    const b=button(action==='approve'?'Confirm':'Deny',async()=>{
     if(busy||!unlocked)return;
@@ -44,7 +60,7 @@
      row.remove();signature='';await refresh();
     }finally{busy=false;for(const btn of actions.querySelectorAll('button'))btn.disabled=false;await refreshPending()}
    });
-   if(action==='approve')b.className='primary';
+   b.className=action==='approve'?'approval-request__confirm':'approval-request__deny';
    actions.append(b);
   }
   row.append(actions);
@@ -63,7 +79,7 @@
    signature=next;pending.replaceChildren();
    if(!xs.length){pending.textContent='No pending login requests.';return}
    for(const x of xs){
-    const row=document.createElement('div');row.style.cssText='border:1px solid #dce3e8;border-radius:12px;padding:14px;margin:10px 0';
+    const row=document.createElement('div');
     describe(row,x);decisionButtons(row,x);pending.append(row)
    }
   }catch(e){if(unlocked&&panel.open){signature='';pending.textContent=e.status===404?'Automatic requests are not available yet. Enter the words or code manually.':'Could not check requests. Retrying…'}}
