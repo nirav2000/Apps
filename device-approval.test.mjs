@@ -86,3 +86,49 @@ test('recovery rotation blocks new approvals from an existing recovery session',
  await b.put(root+'recovery.json',JSON.stringify({updatedAt:'2'}));
  assert.equal((await call('approve',{code},'owner')).status,428);
 });
+
+test('two words are display-only, case-insensitive review and pending list require administrator',async()=>{
+ const {call}=setup();
+ const req=await (await call('request',{scope:'frenchstories-sync',proof,words:true})).json();
+ assert.match(req.phrase,/^[a-z]+ [a-z]+$/);
+ assert.match(req.code,/^[a-f0-9]{10}$/);
+ assert.equal((await call('pending',{})).status,401);
+ assert.equal((await call('review',{code:req.phrase})).status,401);
+ const list=await (await call('pending',{},'owner')).json();
+ assert.equal(list.length,1);assert.equal(list[0].code,req.code);assert.equal(list[0].phrase,req.phrase);
+ assert.equal(Object.hasOwn(list[0],'proof'),false);
+ const reviewed=await (await call('review',{code:'  '+req.phrase.toUpperCase().replace(' ','  ')+' '},'owner')).json();
+ assert.equal(reviewed.code,req.code);assert.equal(reviewed.phrase,req.phrase);
+ assert.equal((await call('approve',{code:req.phrase},'owner')).status,400);
+ assert.equal((await call('poll',{code:req.phrase,secret})).status,400);
+ assert.equal((await call('approve',{code:req.code},'owner')).status,200);
+ assert.equal((await (await call('pending',{},'owner')).json()).length,0);
+ assert.equal((await call('poll',{code:req.code,secret:'b'.repeat(64)})).status,403);
+ assert.ok((await (await call('poll',{code:req.code,secret})).json()).token);
+});
+test('pending requests have distinct phrases, cancel and deny remove requests',async()=>{
+ const {call}=setup();
+ const one=await (await call('request',{scope:'frenchstories-sync',proof,words:true})).json();
+ const two=await (await call('request',{scope:'tang',proof,words:true})).json();
+ assert.notEqual(one.phrase,two.phrase);
+ assert.equal((await (await call('pending',{},'owner')).json()).length,2);
+ assert.equal((await call('cancel',{code:one.code,secret:'b'.repeat(64)})).status,403);
+ assert.equal((await call('cancel',{code:one.code,secret})).status,200);
+ assert.equal((await call('approve',{code:one.code},'owner')).status,409);
+ assert.equal((await call('deny',{code:two.code},'owner')).status,200);
+ assert.equal((await (await call('pending',{},'owner')).json()).length,0);
+});
+test('legacy hex request remains compatible and can be approved directly',async()=>{
+ const {call,issue}=setup();const code=await issue('tang');
+ const list=await (await call('pending',{},'owner')).json();
+ assert.equal(list[0].code,code);assert.equal(list[0].phrase,'');
+ assert.equal((await call('approve',{code},'owner')).status,200);
+ assert.ok((await (await call('poll',{code,secret})).json()).token);
+});
+test('expired requests do not appear in pending list',async()=>{
+ const {call,b}=setup();
+ const req=await (await call('request',{scope:'tang',proof,words:true})).json();
+ await b.put(root+'device/requests/'+req.code,JSON.stringify({scope:'tang',state:'pending',until:1,phrase:req.phrase}));
+ assert.equal((await (await call('pending',{},'owner')).json()).length,0);
+ assert.equal((await call('review',{code:req.phrase},'owner')).status,410);
+});
