@@ -22,6 +22,32 @@ const random=()=>crypto.randomUUID().replaceAll('-','');
 const read=async(b,key)=>{const o=await b.get(key);return o&&{value:await o.json(),etag:o.etag}};
 const valid=(x)=>x&&x.until>Date.now()&&scopes.has(x.scope);
 const proofPattern=/^[a-f0-9]{64}$/;
+const WORDS='apple apron arrow autumn badge baker bamboo banana basket beach bean bear bee bell berry bird biscuit bloom boat book boot bottle branch bread breeze brick bridge brook brush bunny cabin cake camel candle canoe cape carrot castle cat cedar chalk cherry chess chick cloud clover coast cocoa comet coral corn couch crab crane cream creek crown cup daisy dawn deer desk dove dragon dream drum duck dune eagle earth elm fern fig finch firefish flax flock flute foam forest fork fox frog frost fruit garden gate gecko gem ginger glass globe grape grass green grove gull harp hat hawk hazel hill honey horse house ice ivy jade jar jasmine jay jelly jewel kite kitten kiwi lake lamb lamp leaf lemon lily lime lion lizard lock lotus maple marble meadow melon mint mist moon moss mouse muffin nest night north nut oak ocean olive onion orange orchid otter owl panda paper peach pear pebble penguin pepper petal piano pine plum pond poppy puffin pumpkin rabbit rain raven reef ribbon river robin rose ruby sail salt sand scarf seal seed shell sheep silver sky snail snow soap sock sparrow spice spoon spring star stone storm stream sugar sun swan table tea teal tiger toast tomato tower train tree tulip turtle violet walnut wave whale wheat willow wind wing winter wolf wood wren yarn zebra'.split(' ');
+const phraseKey=p=>prefix+'phrases/'+p.replace(' ','-');
+const phrasePattern=/^[a-z]{2,16} [a-z]{2,16}$/;
+const publicRequest=(code,x)=>({code,phrase:x.phrase||'',label:scopes.get(x.scope),target:x.target,device:x.device,browser:x.browser,os:x.os,until:x.until});
+async function reservePhrase(b,code,until,now){
+ for(let i=0;i<8;i++){
+  const n=crypto.getRandomValues(new Uint32Array(2)),first=WORDS[n[0]%WORDS.length],second=WORDS[n[1]%WORDS.length];
+  if(first===second)continue;
+  const phrase=first+' '+second,k=phraseKey(phrase),old=await read(b,k);
+  if(old?.value?.until>now)continue;
+  if(await b.put(k,JSON.stringify({code,until}),{onlyIf:old?{etagMatches:old.etag}:{etagDoesNotMatch:'*'}}))return phrase;
+ }
+ return '';
+}
+// Only inspect recent buckets, never scan the historical request archive.
+async function pendingRequests(b,now){
+ const minute=Math.floor(now/60000),found=[];
+ for(let m=minute;m>=Math.floor((now-300000)/60000);m--){
+  const page=await b.list({prefix:prefix+'pending/'+m+'/',limit:100});
+  for(const o of page.objects){
+   const code=o.key.split('/').pop(),x=(await read(b,prefix+'requests/'+code))?.value;
+   if(valid(x)&&x.state==='pending')found.push(publicRequest(code,x));
+  }
+ }
+ return found.sort((a,b)=>b.until-a.until);
+}
 async function parentOK(b,x){
  const p=(await read(b,root+'sessions/'+x.parent+'.json'))?.value;
  if(!p||!(Date.parse(p.expiresAt)>Date.now()))return false;
@@ -81,16 +107,20 @@ export async function device(request,env,headers,{admin,context,google}){
    if(count>max||!await b.put(key,JSON.stringify({minute,count}),{onlyIf:old?{etagMatches:old.etag}:{etagDoesNotMatch:'*'}}))return fail(429)
   }
   const code=random().slice(0,10),until=now+300000,{device,browser,os}=context(request);
-  const x={scope:d.scope,target,proof:d.proof,state:'pending',created:now,until,device,browser,os};
+  const phrase=d.words===true?await reservePhrase(b,code,until,now):'';
+  if(d.words===true&&!phrase)return fail(503);
+  const x={scope:d.scope,target,proof:d.proof,state:'pending',created:now,until,device,browser,os,phrase};
   if(!await b.put(prefix+'requests/'+code,JSON.stringify(x),{onlyIf:{etagDoesNotMatch:'*'}}))return fail(409);
-  return send({code,until})
+  if(!await b.put(prefix+'pending/'+Math.floor(now/60000)+'/'+code,'',{onlyIf:{etagDoesNotMatch:'*'}}))return fail(409);
+  return send({code,until,phrase})
  }
- const poll=action==='poll';
+ const poll=action==='poll',cancel=action==='cancel';
  let a;
- if(!poll){
+ if(!poll&&!cancel){
   a=await admin(request,env);
   if(!a.ok)return fail(401);
   if(!await parentOK(b,{parent:a.hash}))return fail(428);
+  if(action==='pending')return send(await pendingRequests(b,now));
   if(action==='list'){
    const items=[];let cursor;
    do{const page=await b.list({prefix:prefix+'grants/',limit:100,cursor});
@@ -104,12 +134,21 @@ export async function device(request,env,headers,{admin,context,google}){
    return send({ok:true})
   }
  }
- if(typeof d.code!=='string'||!/^([a-f0-9]{10})$/.test(d.code))return fail(400);
- const k=prefix+'requests/'+d.code,o=await read(b,k),x=o?.value;
+ let code=typeof d.code==='string'?d.code.toLowerCase().trim():'';
+ const phrase=code.replace(/[-\s]+/g,' ');
+ if(action==='review'&&phrasePattern.test(phrase)){
+  const ref=(await read(b,phraseKey(phrase)))?.value;
+  if(!ref||ref.until<=now)return fail(410);
+  code=ref.code;
+ }
+ if(!/^[a-f0-9]{10}$/.test(code))return fail(400);
+ const k=prefix+'requests/'+code,o=await read(b,k),x=o?.value;
+ if(action==='review'&&phrasePattern.test(phrase)&&x?.phrase!==phrase)return fail(410);
  if(!valid(x))return fail(410);
  const change=y=>b.put(k,JSON.stringify({...x,...y}),{onlyIf:{etagMatches:o.etag}});
- if(poll){
-  if(!proofPattern.test(d.secret)||await hash(d.secret)!==x.proof)return fail();
+ if(poll||cancel){
+  if(typeof d.secret!=='string'||!proofPattern.test(d.secret)||await hash(d.secret)!==x.proof)return fail();
+  if(cancel)return ['pending','approved'].includes(x.state)&&await change({state:'cancelled',decided:now})?send({ok:true}):fail(409);
   if(x.state==='pending')return send({state:'pending'});
   if(x.state!=='approved'||!await parentOK(b,x))return fail();
   const token='dg_'+random()+random(),id=await hash(token);
@@ -119,7 +158,7 @@ export async function device(request,env,headers,{admin,context,google}){
   return send({token,until})
  }
  if(x.state!=='pending')return fail(409);
- if(action==='review')return send({label:scopes.get(x.scope),target:x.target,device:x.device,browser:x.browser,os:x.os,until:x.until});
+ if(action==='review')return send(publicRequest(code,x));
  if(!['approve','deny'].includes(action))return fail(404);
  // The authenticated, unexpired administrator session is sufficient for explicit approval.
  // parentOK still checks expiry, revocation and recovery-key rotation; the grant cannot outlive its parent.
