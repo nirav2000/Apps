@@ -31,21 +31,21 @@
    }
    const secret=crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','');
    const proof=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))),b=>b.toString(16).padStart(2,'0')).join('');
-   const {code,until}=await call('request',{proof,scope,target});
+   const {code,until,phrase}=await call('request',{proof,scope,target,words:true});
    const dialog=el('dialog',''),link=el('a','Open App Monitor'),cancel=el('button','Cancel');
    dialog.style.cssText='max-width:min(24rem,85vw);padding:24px;border:1px solid #888;border-radius:16px;font:16px/1.5 system-ui;background:#fff;color:#17243b';
    link.href='https://nirav2000.github.io/Apps/app-monitor.html#approvals';link.target='_blank';link.rel='noopener noreferrer';
-   const number=el('strong',code.toUpperCase().match(/.{5}/g).join(' '));number.style.cssText='font: bold 26px monospace;letter-spacing:2px';
-   dialog.append(el('h3','Approve in App Monitor'),number,el('p','Enter this code under Login approvals on your trusted device. Expires at '+new Date(until).toLocaleTimeString()+'.'),link,el('p',''),cancel);
-   document.body.append(dialog);dialog.showModal();cancel.onclick=()=>dialog.close();
+   const number=el('strong',phrase||code.toUpperCase().match(/.{5}/g).join(' '));number.style.cssText='font: bold 26px system-ui;letter-spacing:1px;display:block;margin:12px 0';
+   dialog.append(el('h3','Approve in App Monitor'),number,el('p','Match these words in Login approvals on your trusted device and select Confirm. Expires at '+new Date(until).toLocaleTimeString()+'.'),link,el('p',''),cancel);
+   document.body.append(dialog);dialog.showModal();cancel.onclick=()=>dialog.close();let complete=false;
    try{
     while(Date.now()<until&&dialog.open){
      await new Promise(r=>setTimeout(r,5000));if(!dialog.open)break;
      const result=await call('poll',{code,secret});
-     if(result.token&&dialog.open){localStorage.setItem(key,result.token);sessionStorage.removeItem(key);return await check()}
+     if(result.token&&dialog.open){complete=true;localStorage.setItem(key,result.token);sessionStorage.removeItem(key);return await check()}
     }
     throw Error(dialog.open?'Request expired.':'Request cancelled.')
-   }finally{dialog.remove()}
+   }finally{dialog.remove();if(!complete)call('cancel',{code,secret}).catch(()=>{})}
   }
   function button(after,done,target=()=>'',error=e=>alert(e.message)){
    const btn=el('button',scope==='monitor'?'Request approval to view activity':'Request App Monitor approval');btn.type='button';after.after(btn);
