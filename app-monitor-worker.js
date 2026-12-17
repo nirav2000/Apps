@@ -1,6 +1,7 @@
 import { ownerDataRoute } from './app-monitor-owner-routes.js';
 import { handleRepositoryPrivacyRoute } from './app-monitor-repository-privacy.js';
 import { handleBizAppsCatalog } from './app-monitor-app-catalog.js';
+import { frenchStories } from './french-stories-private.js';
 import { handleNvrDataRoute } from './nvr-private-data.js';
 import { handleTangPrivateRoute } from './tang-private-data.js';
 import { notesRoute } from './notes/v1/server.js';
@@ -10,7 +11,7 @@ import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthen
 import { observeAppMonitorSession, handleAppMonitorNotificationRoute, notifyInClassStart } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
 import { handleInClassObserve } from './inclass-observe.mjs';
-const WORKER_BUILD='2026.12.08.inclass-observe-v1';
+const WORKER_BUILD='2026.12.17.french-stories-v1';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({
@@ -178,6 +179,9 @@ async function appMonitorRoute(request,env,headers,url){
   if(url.pathname.startsWith('/app-monitor/tang/')){
     const session=await appMonitorSession(request,env);
     return handleTangPrivateRoute(request,env,headers,url,session,fetch,ownerGoogleToken);
+  }
+  if(url.pathname.startsWith('/app-monitor/french-stories/')){
+    return frenchStories(request,env,headers,await appMonitorSession(request,env));
   }
   if(url.pathname.startsWith('/app-monitor/nvr/')){
     const session=await appMonitorSession(request,env);
