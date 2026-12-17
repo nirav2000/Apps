@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test device-approval.test.mjs resource-storage/v1/passkey-worker.test.mjs
+      - run: node --test device-client.test.mjs device-approval.test.mjs resource-storage/v1/passkey-worker.test.mjs
       - run: npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
       - name: Check live FrenchStories request and App Monitor sign-in controls without credentials
         run: |
