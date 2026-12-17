@@ -18,15 +18,15 @@ function create(config={}){
   if(scope){
     const regular=create({...config,approvalScope:null});
     const key='approved.v1.'+scope;
-    const token=()=>sessionStorage.getItem(key);
-    const clear=()=>sessionStorage.removeItem(key);
+    const token=()=>localStorage.getItem(key)||sessionStorage.getItem(key);
+    const clear=()=>{localStorage.removeItem(key);sessionStorage.removeItem(key)};
     const load=async()=>{await import('/Apps/device-client.js');return window.AppDevice.client(scope)};
     if(config.approvalButton)load().then(c=>c.button(config.approvalButton,()=>location.reload())).catch(()=>{});
     return {
       restoreSession:()=>token()?{token:token()}:regular.restoreSession(),
       async validateSession(){
         if(!token())return regular.validateSession();
-        try{return await (await load()).check()}catch{clear();return null}
+        try{return await (await load()).check()}catch{return null}
       },
       authHeaders:()=>token()?{'X-App-Monitor-Session':token()}:regular.authHeaders(),
       async passkeyLogin(){const x=await regular.passkeyLogin();clear();return x},
