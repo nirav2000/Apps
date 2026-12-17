@@ -28,7 +28,8 @@
     "OFS Pupil Viewer",
     "CBDFB",
     "Unlocking Latin",
-    "RateCalc"
+    "RateCalc",
+    "French Stories"
   ],
   "libraries": [
     {
@@ -105,7 +106,8 @@
       "created": "2026-09-24",
       "purpose": "Reusable WebAuthn/passkey client framework for private administrator surfaces.",
       "installed": {
-        "App Monitor": "installed"
+        "App Monitor": "installed",
+        "French Stories": "installed"
       },
       "adoption": {
         "Apps": "available",
@@ -409,7 +411,8 @@
         "Comprehension": "installed",
         "Dol": "installed",
         "Apps": "installed",
-        "Reveal French": "installed"
+        "Reveal French": "installed",
+        "French Stories": "installed"
       },
       "notes": "PWA v1 installations across the main portfolio were explicitly accepted on 5 Oct 2026 as assumed working, subject to periodic app audits. Installed does not imply Notifications is installed. InClass received shared icon generation and test coverage on 2 Nov 2026. Build validation, public asset availability and physical-device installation are separate verification levels. InClass now consumes the reusable GitHub Actions workflow, so subsequent apps need only app-local identity and caller configuration. 30 Nov 2026: approved raster icons are versioned assets, not generic SVG substitutes. My Apps and Reveal French use the shared PWA bootstrap. Translation Lab, NVR Review and GP Sites have centrally hosted manifest/icon metadata; no new offline worker or push registration is introduced for those apps. Physical-device checks remain separate. 8 Dec 2026: Bubble Lab, Tang Math, OFS Pupil Viewer and CBDFB use the online-only shared PWA worker (no fetch interception or CacheStorage). New raster assets generated and verified; public release and device verification tracked separately. Unlocking Latin retains its existing worker; RateCalc already uses shared PWA.",
       "adoption": {
@@ -1188,6 +1191,11 @@
       "pwa": "compatible",
       "pwaDeviceVerification": "pending-physical-device-check",
       "pwaAssets": "generated-and-ci-validated"
+    },
+    "French Stories": {
+      "pwa": "installed",
+      "pwaDeviceVerification": "pending-physical-device-check",
+      "pwaAssets": "generated-and-validated"
     }
   },
   "governance": {

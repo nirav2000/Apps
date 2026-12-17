@@ -700,6 +700,39 @@
           "purpose": "maskable"
         }
       ]
+    },
+    "french-stories": {
+      "name": "French Stories",
+      "short_name": "French Stories",
+      "id": "/FrenchStories/",
+      "start_url": "/FrenchStories/",
+      "scope": "/FrenchStories/",
+      "display": "standalone",
+      "background_color": "#0b2138",
+      "theme_color": "#0b2138",
+      "description": "Private community dashboard. Sign in with your App Monitor passkey.",
+      "icons": [
+        {
+          "src": "/FrenchStories/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/FrenchStories/icons/icon-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "any"
+        },
+        {
+          "src": "/FrenchStories/icons/icon-maskable-512.png",
+          "sizes": "512x512",
+          "type": "image/png",
+          "purpose": "maskable"
+        }
+      ],
+      "externalManaged": true,
+      "manifest_url": "/FrenchStories/manifest.webmanifest"
     }
   }
 }

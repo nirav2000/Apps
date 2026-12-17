@@ -15,12 +15,12 @@ export async function frenchStories(request, env, cors, session, fetcher = fetch
   if (!mode || url.search) return reply('Unknown view',404);
   const bucket=env.APP_MONITOR_DATA, key=prefix+mode;
   const token=String(env.BIZ_CATALOG_GITHUB_TOKEN || env.REPOSITORY_PRIVACY_GITHUB_TOKEN || env.NOTES_GITHUB_ISSUES_TOKEN || '').trim();
-  async function read(path, accept='raw') {
-    if (!token) throw Error();
+  async function read(path, etag) {
+    if (!token) throw Error('repository-credential');
     const res=await fetcher(root+path+'?ref=main',{redirect:'manual',headers:{
       Authorization:'Bearer '+token,'User-Agent':'French-Stories-Reader',
-      Accept:'application/vnd.github.'+accept+'+json','X-GitHub-Api-Version':'2022-11-28'}});
-    if (res.status!==200) throw Error();
+      Accept:'application/vnd.github.raw+json',...(etag?{'If-None-Match':etag}:{}),'X-GitHub-Api-Version':'2022-11-28'}});
+    if (res.status!==200 && !(etag && res.status===304)) throw Error('repository-'+res.status);
     return res;
   }
   try {
@@ -36,20 +36,21 @@ export async function frenchStories(request, env, cors, session, fetcher = fetch
         } else {
           const progress=await (await read('PROGRESS.md')).text();
           const id=/snapshots\/(\d{8}-\d{6}-\d{6})\/dashboard\.html/.exec(progress)?.[1];
-          if(!id) throw Error();
+          if(!id) throw Error('snapshot-index');
           const dir='snapshots/'+id+'/';
-          const listing=await (await read(dir,'object')).json();
-          const file=(listing.entries || listing).find(x=>x.name==='dashboard.html' && x.type==='file');
-          if (!file || !/^[a-f0-9]{40}$/.test(file.sha) || file.size<1000 || file.size>limits.snapshot) throw Error();
-          if(file.sha!==cached?.customMetadata?.sha){
-            const res=await read(dir+'dashboard.html');
+          const tag=cached?.customMetadata?.folder===id ? cached.customMetadata.etag : null;
+          const res=await read(dir+'dashboard.html',tag);
+          if(res.status===200){
+            if(Number(res.headers.get('content-length'))>limits.snapshot) throw Error('snapshot-size');
             const bytes=await res.arrayBuffer();
-            if(bytes.byteLength!==file.size || !new TextDecoder().decode(bytes.slice(0,64)).startsWith('<!doctype html>')) throw Error();
-            await bucket.put(key,bytes,{customMetadata:{sha:file.sha}});
+            if(bytes.byteLength<1000 || bytes.byteLength>limits.snapshot ||
+                !new TextDecoder().decode(bytes.slice(0,64)).startsWith('<!doctype html>')) throw Error('snapshot-format');
+            const etag=res.headers.get('etag')||'';
+            await bucket.put(key,bytes,{customMetadata:{etag,folder:id}});
           }
         }
-      } catch {
-        if(!cached) return reply('Private snapshot unavailable',503);
+      } catch (e) {
+        if(!cached) return reply(/^(repository-(credential|[0-9]{3})|snapshot-(index|size|format))$/.test(e.message)?e.message:'storage-unavailable',503);
         headers['X-French-Stories-Backup']='1';
         headers['Access-Control-Expose-Headers']='X-French-Stories-Backup';
       }

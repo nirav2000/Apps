@@ -13,7 +13,7 @@ test('Only a verified passkey may populate or read the private snapshot', async(
     files.push(url);
     assert.ok(url.startsWith('https://api.github.com/repos/nirav2000/Biz/contents/ideas/french-stories/'));
     if(url.includes('PROGRESS.md'))return new Response('snapshots/20261216-120038-987533/dashboard.html');
-    if(url.includes('/?ref='))return Response.json({entries:[{name:'dashboard.html',type:'file',sha:'a'.repeat(40),size:html.length}]});
+    assert.ok(!url.includes('/?ref='));
     if(url.includes('dashboard.html'))return new Response(html);
     return new Response('__SNAPSHOT__');
   }
@@ -29,7 +29,34 @@ test('Only a verified passkey may populate or read the private snapshot', async(
   assert.equal(await (await call('snapshot')).text(),html);
   assert.equal((await call('snapshot',null)).status,401);
   assert.equal((await call('snapshot')).headers.get('cache-control'),'private, no-store');
-  assert.equal(files.length,3);
+  assert.equal(files.length,2);
   assert.equal((await call('layout')).status,200);
   assert.equal(data.size,2);
+});
+
+test('Revalidate the private snapshot directly and retain the last good copy on repository failures',async()=>{
+  const request=new Request('https://example.com/app-monitor/french-stories/snapshot');
+  const session={ok:true,record:{method:'passkey'}};
+  let status=304, count=0;
+  const cached={body:'previous',size:8,uploaded:new Date(0),customMetadata:{folder:'20261216-120038-987533',etag:'"v1"'}};
+  const bucket={head:async()=>cached,get:async()=>cached,put:async()=>assert.fail('must keep the existing object')};
+  const call=()=>frenchStories(request,{APP_MONITOR_DATA:bucket,BIZ_CATALOG_GITHUB_TOKEN:'mock'},{},session,async(url,options)=>{
+    count++;
+    if(url.includes('PROGRESS.md'))return new Response('snapshots/20261216-120038-987533/dashboard.html');
+    assert.ok(url.endsWith('/dashboard.html?ref=main'));
+    assert.equal(options.headers['If-None-Match'],'"v1"');
+    return new Response(null,{status});
+  });
+  const current=await call();
+  assert.equal(current.headers.get('X-French-Stories-Backup'),null);
+  assert.equal(await current.text(),'previous');
+  status=403;
+  const backup=await call();
+  assert.equal(backup.headers.get('X-French-Stories-Backup'),'1');
+  assert.equal(await backup.text(),'previous');
+  assert.equal(count,4);
+  bucket.head=async()=>null;
+  const denied=await frenchStories(request,{APP_MONITOR_DATA:bucket,BIZ_CATALOG_GITHUB_TOKEN:'mock'},{},session,async()=>new Response(null,{status:403}));
+  assert.equal(denied.status,503);
+  assert.equal(await denied.text(),'repository-403');
 });
