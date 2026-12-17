@@ -15,7 +15,7 @@ let approval;
 import('../device-client.js').then(()=>{
  approval=AppDevice.client('biz-catalog');
  approval.button(E.loginButton,()=>{unlock();return loadCatalog()});
- if(approval.token())approval.check().then(()=>{unlock();return loadCatalog()}).catch(()=>approval.clear())
+ if(approval.token())approval.check().then(x=>{if(x){unlock();return loadCatalog()}}).catch(()=>{})
 }).catch(()=>{});
 function lock(message) {
   E.unlocked.hidden = true;
