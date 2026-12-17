@@ -11,6 +11,8 @@
  });
  const panel=document.getElementById('approvals'),input=document.getElementById('approvalCode'),out=document.getElementById('approvalResult'),list=document.getElementById('grantList');
  const call=(a,d)=>AppDevice.call(a,d,authHeaders()['X-App-Monitor-Session']);
+ const pending=document.getElementById('pendingApprovals');
+ let unlocked=false,polling=false,busy=false,signature='',lastPoll=0;
  function button(label,action){
   const b=document.createElement('button');b.type='button';b.textContent=label;
   b.onclick=async()=>{b.disabled=true;try{await action()}catch(e){out.textContent=e.message}finally{b.disabled=false}};return b
@@ -23,20 +25,65 @@
   }
   if(!list.children.length)list.textContent='No active app approvals.'
  }
+ function describe(row,x){
+  const title=document.createElement('strong');title.textContent=x.phrase||x.code.toUpperCase().match(/.{5}/g).join(' ');title.style.cssText='display:block;font-size:22px;color:#102033;letter-spacing:.35px;margin-bottom:6px';
+  const app=document.createElement('div');app.textContent=x.label;
+  const meta=document.createElement('div');meta.className='small muted';meta.textContent=[x.target,x.device,x.browser,x.os,'Expires '+new Date(x.until).toLocaleTimeString()].filter(Boolean).join(' · ');
+  row.append(title,app,meta);
+ }
+ function decisionButtons(row,x,manual=false){
+  const actions=document.createElement('div');actions.className='auth-actions';actions.style.marginTop='10px';
+  for(const action of ['approve','deny']){
+   const b=button(action==='approve'?'Confirm':'Deny',async()=>{
+    if(busy||!unlocked)return;
+    if(manual&&normalized(input.value)!==manual)throw Error('Review the new words.');
+    busy=true;for(const btn of actions.querySelectorAll('button'))btn.disabled=true;
+    try{
+     await call(action,{code:x.code});
+     input.value='';out.textContent=action==='approve'?'Approved. Return to your app.':'Denied.';
+     row.remove();signature='';await refresh();
+    }finally{busy=false;for(const btn of actions.querySelectorAll('button'))btn.disabled=false;await refreshPending()}
+   });
+   if(action==='approve')b.className='primary';
+   actions.append(b);
+  }
+  row.append(actions);
+ }
+ async function refreshPending(force=false){
+  if(!pending||!unlocked||document.hidden||polling||busy)return;
+  if(!force&&!panel.open&&Date.now()-lastPoll<20000)return;
+  polling=true;lastPoll=Date.now();
+  try{
+   const xs=await call('pending',{});
+   if(!unlocked)return;
+   const next=JSON.stringify(xs);
+   const heading=panel.querySelector('summary');if(heading)heading.textContent=xs.length?'Login approvals ('+xs.length+')':'Login approvals';
+   if(xs.length&&next!==signature&&!panel.open)panel.open=true;
+   if(next===signature)return;
+   signature=next;pending.replaceChildren();
+   if(!xs.length){pending.textContent='No pending login requests.';return}
+   for(const x of xs){
+    const row=document.createElement('div');row.style.cssText='border:1px solid #dce3e8;border-radius:12px;padding:14px;margin:10px 0';
+    describe(row,x);decisionButtons(row,x);pending.append(row)
+   }
+  }catch(e){if(unlocked&&panel.open){signature='';pending.textContent=e.status===404?'Automatic requests are not available yet. Enter the words or code manually.':'Could not check requests. Retrying…'}}
+  finally{polling=false}
+ }
+ const normalized=value=>{const s=value.trim().toLowerCase();return /^[a-f0-9 -]+$/.test(s)&&s.replace(/[ -]/g,'').length===10?s.replace(/[ -]/g,''):s.replace(/[-\\s]+/g,' ')};
  input.oninput=()=>out.replaceChildren();
  input.after(button('Review',async()=>{
-  const code=input.value.replace(/[ -]/g,'').toLowerCase();out.replaceChildren();
-  const x=await call('review',{code});
-  out.textContent=[x.label,x.target,x.device,x.browser,x.os,'Expires '+new Date(x.until).toLocaleTimeString()].filter(Boolean).join(' · ');
-  out.append(document.createElement('br'),'Only approve a code you requested on a device in your possession. Access ends with this admin session or after 12 hours.',document.createElement('br'));
-  for(const action of ['approve','deny'])out.append(button(action==='approve'?'Approve':'Deny',async()=>{
-   if(input.value.replace(/[ -]/g,'').toLowerCase()!==code)throw Error('Review the new code.');
-   await call(action,{code});input.value='';out.textContent=action==='approve'?'Approved. Return to your app.':'Denied.';await refresh()
-  }))
+  const code=normalized(input.value);out.replaceChildren();
+  const x=await call('review',{code});x.code=x.code||code;
+  if(normalized(input.value)!==code||!unlocked)return;
+  const row=document.createElement('div');describe(row,x);decisionButtons(row,x,code);out.append(row)
  }));
+ panel.addEventListener('toggle',()=>{if(panel.open)refreshPending(true)});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPending(true)});
+ setInterval(refreshPending,8000);
  list.before(button('Show active approvals',refresh));
  window.addEventListener('app-monitor-privacy-auth',e=>{
-  if(!e.detail.authenticated){input.value='';out.replaceChildren();list.replaceChildren();panel.open=false}
-  else if(location.hash==='#approvals'){panel.open=true;input.focus()}
+  unlocked=e.detail.authenticated===true;
+  if(!unlocked){input.value='';out.replaceChildren();list.replaceChildren();pending?.replaceChildren();signature='';lastPoll=0;panel.querySelector('summary').textContent='Login approvals';panel.open=false}
+  else{if(location.hash==='#approvals')panel.open=true;refreshPending(true)}
  });
 })();
