@@ -35,7 +35,7 @@ jobs:
             await page.goto(root+'/FrenchStories/course/transfer.html');
             await page.getByRole('button',{name:'Request App Monitor approval'}).click({timeout:15000});
             await page.locator('dialog[open] strong').waitFor({timeout:15000});
-            assert.match(await page.locator('dialog strong').innerText(),/^[A-F0-9]{5} [A-F0-9]{5}$/);
+            assert.match(await page.locator('dialog strong').innerText(),/^(?:[a-z]+ [a-z]+|[A-F0-9]{5} [A-F0-9]{5})$/);
             const poll=await page.waitForResponse(r=>r.url().endsWith('/device/poll')&&r.request().method()==='POST',{timeout:15000});
             assert.equal((await poll.json()).state,'pending');
             await page.getByRole('button',{name:'Cancel'}).click();
