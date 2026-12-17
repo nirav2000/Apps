@@ -34,13 +34,12 @@ for(const method of ['recovery','passkey'])test(method+' approval, proof, race, 
  assert.equal((await call('revoke',{id:entry.id},'owner')).status,200)
  assert.equal((await call('session',undefined,token)).status,401)
 })
-test('deny, expired, stale and unknown',async()=>{
- const {call,issue,record,b}=setup(),code=await issue()
+test('deny, expired and unknown requests',async()=>{
+ const {call,issue,b}=setup(),code=await issue()
  assert.equal((await call('deny',{code},'owner')).status,200)
  assert.equal((await call('poll',{code,secret})).status,403)
  assert.equal((await call('request',{proof,scope:'admin'})).status,400)
- const other=await issue();record.createdAt=new Date(0).toISOString()
- assert.equal((await call('approve',{code:other},'owner')).status,428)
+ const other=await issue()
  await b.put(root+'device/requests/'+other,JSON.stringify({scope:'nvr',until:1}))
  assert.equal((await call('poll',{code:other,secret})).status,410)
 })
@@ -56,3 +55,34 @@ test('reader cannot publish or edit coverage, recovery rotation invalidates gran
  await b.put(root+'recovery.json',JSON.stringify({updatedAt:'2'}))
  assert.equal((await call('session',undefined,token)).status,401)
 })
+
+for(const method of ['recovery','passkey'])test(method+' session can approve multiple apps hours after sign-in without extending its expiry',async()=>{
+ const {call,issue,b,record}=setup(method);
+ record.createdAt=new Date(Date.now()-2*3600000).toISOString();
+ record.expiresAt=new Date(Date.now()+8*3600000).toISOString();
+ await b.put(root+'sessions/owner.json',JSON.stringify(record));
+ for(const scope of ['frenchstories-sync','tang']){
+  const code=await issue(scope);
+  assert.ok(code);
+  assert.equal((await call('review',{code},'owner')).status,200);
+  assert.equal((await call('approve',{code},'owner')).status,200);
+  const issued=await (await call('poll',{code,secret})).json();
+  const session=await (await call('session',undefined,issued.token)).json();
+  assert.equal(session.scope,scope);
+  assert.equal(issued.until,Date.parse(record.expiresAt));
+  assert.equal(session.expiresAt,record.expiresAt);
+ }
+});
+test('expired or revoked administrator sessions still cannot approve new requests',async()=>{
+ const {call,issue,record,b,m}=setup('passkey'),code=await issue();
+ record.expiresAt=new Date(Date.now()-1).toISOString();
+ await b.put(root+'sessions/owner.json',JSON.stringify(record));
+ assert.equal((await call('approve',{code},'owner')).status,428);
+ m.delete(root+'sessions/owner.json');
+ assert.equal((await call('approve',{code},'owner')).status,428);
+});
+test('recovery rotation blocks new approvals from an existing recovery session',async()=>{
+ const {call,issue,b}=setup('recovery'),code=await issue();
+ await b.put(root+'recovery.json',JSON.stringify({updatedAt:'2'}));
+ assert.equal((await call('approve',{code},'owner')).status,428);
+});
