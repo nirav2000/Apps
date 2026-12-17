@@ -69,7 +69,7 @@
   }catch(e){if(unlocked&&panel.open){signature='';pending.textContent=e.status===404?'Automatic requests are not available yet. Enter the words or code manually.':'Could not check requests. Retrying…'}}
   finally{polling=false}
  }
- const normalized=value=>{const s=value.trim().toLowerCase();return /^[a-f0-9 -]+$/.test(s)&&s.replace(/[ -]/g,'').length===10?s.replace(/[ -]/g,''):s.replace(/[-\\s]+/g,' ')};
+ const normalized=value=>{const s=value.trim().toLowerCase();return /^[a-f0-9 -]+$/.test(s)&&s.replace(/[ -]/g,'').length===10?s.replace(/[ -]/g,''):s.replace(/[-\s]+/g,' ')};
  input.oninput=()=>out.replaceChildren();
  input.after(button('Review',async()=>{
   const code=normalized(input.value);out.replaceChildren();
