@@ -6,6 +6,9 @@ on:
     branches: ["main"]
     paths:
       - "app-monitor-worker.js"
+      - "device-approval.mjs"
+      - "device-approval.test.mjs"
+      - ".github/workflows/deploy-app-monitor-worker.yml"
       - "inclass-observe.mjs"
       - "inclass-observe.test.mjs"
       - "app-monitor-notifications.js"
@@ -60,6 +63,8 @@ jobs:
           cache-dependency-path: package.json
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Verify scoped approval lifetime and permissions
+        run: node --test device-approval.test.mjs device-client.test.mjs
       - name: Verify passkey-to-Firebase owner bridge
         run: |
           node --check french-teaching/v1/firebase-passkey-bridge.js
