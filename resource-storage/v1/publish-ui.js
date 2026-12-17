@@ -26,7 +26,7 @@ import('../../device-client.js').then(()=>{
 async function verify(){
  if(approval?.token()){
   try{const x=await approval.check();ready=x.target===(await readSelection($('archive').files[0],$('index').files[0])).collection;
-  $('authStatus').textContent=ready?'Approved for '+x.target:'Request approval for this collection.';buttons();return ready}catch{approval.clear()}
+  $('authStatus').textContent=ready?'Approved for '+x.target:'Request approval for this collection.';buttons();return ready}catch(e){ready=false;$('authStatus').textContent=e.message||'Unable to verify approval. Try again.';buttons();return false}
  }
  const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";if(ready)startOwnerMonitor();buttons();return ready}
 $("login").onclick=async()=>{try{await auth.passkeyLogin();await verify()}catch{$("authStatus").textContent="Passkey sign-in failed"}};
