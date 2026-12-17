@@ -97,7 +97,7 @@ async function handlePreview(request,env,headers,path,fetcher){
 
 export async function handleTangPrivateRoute(request,env,headers,url,session,fetcher=fetch,getGoogleToken){
  if(!session?.ok)return json({error:'Authentication required'},401,headers);
- if(session.record?.method!=='passkey')return json({error:'Administrator passkey required'},403,headers);
+ if(session.record?.method!=='passkey'&&!(session.record?.method==='device'&&session.record.scope==='tang'))return json({error:'Administrator passkey required'},403,headers);
  const path=url.pathname.replace(/^\/app-monitor\/tang\//,'');
  if(path==='progress')return tangProgress(request,env,headers,url,fetcher,getGoogleToken);
  if(path==='images'||path.startsWith('images/'))return handlePreview(request,env,headers,path,fetcher);

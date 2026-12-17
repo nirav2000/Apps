@@ -11,6 +11,12 @@ const E = {
 const Auth = window.AppsPasskeyAuth;
 const auth = Auth?.create({ baseUrl: API, sessionStoreKey: SESSION_STORE });
 
+let approval;
+import('../device-client.js').then(()=>{
+ approval=AppDevice.client('biz-catalog');
+ approval.button(E.loginButton,()=>{unlock();return loadCatalog()});
+ if(approval.token())approval.check().then(()=>{unlock();return loadCatalog()}).catch(()=>approval.clear())
+}).catch(()=>{});
 function lock(message) {
   E.unlocked.hidden = true;
   E.login.hidden = false;
@@ -72,10 +78,10 @@ async function loadCatalog() {
   E.status.textContent = 'Checking private Biz app catalogue…';
   try {
     const response = await fetch(API + '/apps-catalog', {
-      headers: auth.authHeaders(), cache: 'no-store'
+      headers: approval?.token()?{'X-App-Monitor-Session':approval.token()}:auth.authHeaders(), cache: 'no-store'
     });
     if (response.status === 401 || response.status === 403) {
-      auth.clearCached();
+      if(approval?.token())approval.clear();else auth.clearCached();
       lock('Your passkey session has expired. Sign in again.');
       return;
     }
@@ -140,7 +146,7 @@ E.loginButton.addEventListener('click', signIn);
 E.refresh.addEventListener('click', loadCatalog);
 E.logout.addEventListener('click', async () => {
   E.logout.disabled = true;
-  try { await auth.logout(); }
+  try { if(approval?.token())approval.clear();else await auth.logout(); }
   catch { auth.clearCached(); }
   finally {
     E.logout.disabled = false;

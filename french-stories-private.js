@@ -8,7 +8,7 @@ export async function frenchStories(request, env, cors, session, fetcher = fetch
     'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"};
   const reply=(text,status)=>new Response(text,{status,headers});
   if (!session?.ok) return reply('Unauthorized',401);
-  if (session.record?.method !== 'passkey') return reply('Passkey required',403);
+  if (session.record?.method !== 'passkey' && !(session.record?.method==='device' && session.record.scope==='frenchstories-dashboard')) return reply('Passkey required',403);
   if (request.method !== 'GET') return reply('Read only',405);
   const url = new URL(request.url);
   const mode = /^\/app-monitor\/french-stories\/(layout|snapshot)$/.exec(url.pathname)?.[1];

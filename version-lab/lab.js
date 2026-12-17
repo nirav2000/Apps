@@ -10,7 +10,9 @@ let selectionEpoch=0,releaseLimit=12;
 function freshUrl(url){const u=new URL(url,location.href);u.searchParams.set('_vl',String(Date.now()));return u.href}
 function setReleaseStatus(message){const el=$('releaseLoading');if(el)el.textContent=message}
 
-function getSession(){try{return JSON.parse(localStorage.getItem(SESSION_STORE)||'null')}catch{return null}}
+const approval=window.AppDevice?.client('version-lab');
+approval?.button($('locked').querySelector('a'),()=>location.reload());
+function getSession(){try{if(approval?.token())return {token:approval.token()};return JSON.parse(localStorage.getItem(SESSION_STORE)||'null')}catch{return null}}
 function storageKey(kind){return 'apps.version-lab.'+(selected?.appId||'unknown')+'.'+kind+'.v2'}
 function loadLocal(key,fallback){try{return JSON.parse(localStorage.getItem(key)||JSON.stringify(fallback))}catch{return fallback}}
 function saveNotes(){localStorage.setItem(storageKey('comparison-notes'),JSON.stringify(comparisonNotes));renderComparisonNotes()}
@@ -75,7 +77,8 @@ function decisionKey(version,area){return version+':'+area}
 async function verifyDeveloper(){
   const s=getSession();if(!s?.token)return false;
   try{
-    const r=await fetch(CLOUD+'/auth/session',{headers:{'X-App-Monitor-Session':s.token},cache:'no-store'});
+    if(approval?.token())await approval.check();
+    const r=await fetch(CLOUD+(approval?.token()?'/device/session':'/auth/session'),{headers:{'X-App-Monitor-Session':s.token},cache:'no-store'});
     if(!r.ok)return false;const d=await r.json();
     $('locked').classList.add('hidden');$('unlocked').classList.remove('hidden');$('lab').classList.remove('hidden');
     $('sessionText').textContent='Authenticated via '+(d.method||'admin session')+(d.expiresAt?' · expires '+new Date(d.expiresAt).toLocaleString():'');

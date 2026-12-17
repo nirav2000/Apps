@@ -12,9 +12,9 @@ const decodeJwt=s=>{const b=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Ar
 const jwksUrl="https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 async function verifyPasskey(session,env){
   if(!/^[A-Za-z0-9._-]{32,160}$/.test(session)||typeof env.APP_MONITOR_AUTH?.fetch!=="function")throw Error("AUTH_PASSKEY_REQUIRED");
-  const r=await env.APP_MONITOR_AUTH.fetch(new Request("https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session",{method:"GET",headers:{"X-App-Monitor-Session":session,"Origin":ORIGIN,"Accept":"application/json"},redirect:"manual"}));
+  const r=await env.APP_MONITOR_AUTH.fetch(new Request(session.startsWith("dg_")?"https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/device/session":"https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session",{method:"GET",headers:{"X-App-Monitor-Session":session,"Origin":ORIGIN,"Accept":"application/json"},redirect:"manual"}));
   if(!r.ok)throw Error("AUTH_PASSKEY_DENIED");
-  const body=await r.json();if(body?.ok!==true||body.method!=="passkey"||!Number.isFinite(Date.parse(body.expiresAt))||Date.parse(body.expiresAt)<=Date.now())throw Error("AUTH_PASSKEY_DENIED");
+  const body=await r.json();if(body?.ok!==true||(body.method!=="passkey"&&!(body.method==="device"&&body.scope==="translation"))||!Number.isFinite(Date.parse(body.expiresAt))||Date.parse(body.expiresAt)<=Date.now())throw Error("AUTH_PASSKEY_DENIED");
 }
 async function verify(request,env){
   const session=request.headers.get("X-App-Monitor-Session");if(session)return verifyPasskey(session,env);

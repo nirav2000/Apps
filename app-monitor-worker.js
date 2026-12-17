@@ -1,3 +1,4 @@
+import { device,grant } from './device-approval.mjs';
 import { ownerDataRoute } from './app-monitor-owner-routes.js';
 import { handleRepositoryPrivacyRoute } from './app-monitor-repository-privacy.js';
 import { handleBizAppsCatalog } from './app-monitor-app-catalog.js';
@@ -11,7 +12,7 @@ import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthen
 import { observeAppMonitorSession, handleAppMonitorNotificationRoute, notifyInClassStart } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
 import { handleInClassObserve } from './inclass-observe.mjs';
-const WORKER_BUILD='2026.12.17.french-stories-v2';
+const WORKER_BUILD='2026.12.17.device-approval-v1';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({
@@ -35,7 +36,7 @@ async function listJSON(env,prefix,limit=5000){let cursor,objects=[],truncated=t
 async function appMonitorCredential(request,env){
   const key=request.headers.get('X-App-Monitor-Key')||'';if(key.length<32)return {ok:false};
   const hash=await sha256(key),recovery=await getJSON(env,APP_MONITOR_SECURITY+'recovery.json');
-  if(recovery){return {ok:recovery.hash===hash,hash,master:recovery.hash===hash,recovery:true}}
+  if(recovery){return {ok:recovery.hash===hash,hash,master:recovery.hash===hash,recovery:true,recoveryVersion:recovery.updatedAt}}
   const obj=await env.APP_MONITOR_DATA.get('_app-monitor/v1/_tokens/'+hash+'.json');
   return {ok:!!obj,hash,master:false,legacyDevice:!!obj};
 }
@@ -57,8 +58,8 @@ function adminClientContext(request){
   else if(/Windows/i.test(ua)){device='Windows PC';os='Windows'}
   return {device,browser,browserVersion,os,ua,ip:String(request.headers.get('CF-Connecting-IP')||request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim()||'').slice(0,80),geo:{country:String(cf.country||''),region:String(cf.region||''),city:String(cf.city||''),colo:String(cf.colo||'')}};
 }
-async function issueAppMonitorSession(request,env,method='passkey',label='App Monitor',credentialHash=''){
-  const token=randomSecret(32),hash=await sha256(token),now=Date.now(),context=adminClientContext(request),record={version:3,hash,method,label,credentialHash,createdAt:new Date(now).toISOString(),lastSeenAt:new Date(now).toISOString(),expiresAt:new Date(now+APP_MONITOR_SESSION_MS).toISOString(),createdContext:context,lastContext:context};
+async function issueAppMonitorSession(request,env,method='passkey',label='App Monitor',credentialHash='',recoveryVersion=null){
+  const token=randomSecret(32),hash=await sha256(token),now=Date.now(),context=adminClientContext(request),record={version:3,hash,recoveryVersion,method,label,credentialHash,createdAt:new Date(now).toISOString(),lastSeenAt:new Date(now).toISOString(),expiresAt:new Date(now+APP_MONITOR_SESSION_MS).toISOString(),createdContext:context,lastContext:context};
   await putJSON(env,APP_MONITOR_SECURITY+'sessions/'+hash+'.json',record);return {token,expiresAt:record.expiresAt,method};
 }
 async function appMonitorSession(request,env){
@@ -154,6 +155,23 @@ async function ownerGoogleToken(env){
 async function appMonitorRoute(request,env,headers,url){
   if(!allowedOrigin(request,env))return new Response('Forbidden origin',{status:403,headers});
   headers={...headers,'Cache-Control':'no-store'};
+  if(url.pathname.startsWith('/app-monitor/device/'))return device(request,env,headers,{admin:appMonitorSession,context:adminClientContext,google:ownerGoogleToken});
+  const delegated=(request.headers.get('X-App-Monitor-Session')||'').startsWith('dg_');
+  let access=null;
+  if(delegated){
+    access=await grant(request,env);
+    if(!access)return new Response('Expired',{status:401,headers});
+    const path=url.pathname,scope=access.scope;
+    if(scope==='nvr'&&path.startsWith('/app-monitor/nvr/')&&request.method==='PUT')return handleNvrDataRoute(request,env,headers,url);
+    if(scope==='tang'&&path.startsWith('/app-monitor/tang/')&&['POST','PUT'].includes(request.method))return handleTangPrivateRoute(request,env,headers,url,{ok:true,record:{method:'device',scope}},fetch,ownerGoogleToken);
+    if(request.method==='GET'){
+      if(scope==='biz-catalog'&&path==='/app-monitor/apps-catalog')return handleBizAppsCatalog(request,env,headers);
+      if(scope==='nvr'&&path.startsWith('/app-monitor/nvr/'))return handleNvrDataRoute(request,env,headers,url);
+      if(scope==='tang'&&path.startsWith('/app-monitor/tang/'))return handleTangPrivateRoute(request,env,headers,url,{ok:true,record:{method:'device',scope}},fetch,ownerGoogleToken);
+      if(scope==='frenchstories-dashboard'&&path.startsWith('/app-monitor/french-stories/'))return frenchStories(request,env,headers,{ok:true,record:{method:'device',scope}});
+    }
+    if(!(scope==='version-lab'&&path==='/app-monitor/version-lab/review'&&['GET','POST'].includes(request.method))&&!(scope==='monitor'&&path==='/app-monitor/day'&&request.method==='GET'))return new Response('Permission denied',{status:403,headers});
+  }
   // A fixed-scope, passkey-verified Firebase owner token; never accept a UID
   // or project ID from the browser. Preserve legacy Firestore owner rules.
   if(url.pathname==='/app-monitor/owner/french/firebase-token'){
@@ -300,7 +318,7 @@ async function appMonitorRoute(request,env,headers,url){
   }
 
   if(url.pathname==='/app-monitor/version-lab/review'&&request.method==='GET'){
-    const session=await appMonitorSession(request,env);if(!session.ok)return new Response('Unauthorized',{status:401,headers});
+    const session=access?{ok:true}:await appMonitorSession(request,env);if(!session.ok)return new Response('Unauthorized',{status:401,headers});
     const app=cleanKey(url.searchParams.get('appId')||'');if(!app)return new Response('appId required',{status:400,headers});
     const base=APP_MONITOR_SECURITY+'version-lab/reviews/'+app+'/';
     const [notes,decisionRows]=await Promise.all([listJSON(env,base+'notes/'),listJSON(env,base+'decisions/')]);
@@ -309,7 +327,7 @@ async function appMonitorRoute(request,env,headers,url){
     return Response.json({ok:true,appId:app,comparisonNotes:notes.sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))),decisions},{headers});
   }
   if(url.pathname==='/app-monitor/version-lab/review'&&request.method==='POST'){
-    const session=await appMonitorSession(request,env);if(!session.ok)return new Response('Unauthorized',{status:401,headers});
+    const session=access?{ok:true}:await appMonitorSession(request,env);if(!session.ok)return new Response('Unauthorized',{status:401,headers});
     const len=Number(request.headers.get('Content-Length')||0);if(len>32*1024)return new Response('Payload too large',{status:413,headers});
     let body;try{body=await request.json()}catch{return new Response('Invalid JSON',{status:400,headers})}
     const app=cleanKey(body.appId||'');if(!app)return new Response('appId required',{status:400,headers});
@@ -434,7 +452,7 @@ async function appMonitorRoute(request,env,headers,url){
     let body;try{body=await request.json()}catch{return new Response('Invalid JSON',{status:400,headers})}
     const token=String(body.token||''),auth=await appMonitorCredential(new Request(request.url,{headers:{'X-App-Monitor-Key':token}}),env);
     if(!auth.ok)return new Response('Unauthorized',{status:401,headers});
-    const session=await issueAppMonitorSession(request,env,'recovery','Recovery sign-in');return Response.json({ok:true,...session,migrated:!!auth.migrated,legacyDevice:!!auth.legacyDevice},{headers});
+    const session=await issueAppMonitorSession(request,env,'recovery','Recovery sign-in','',auth.recoveryVersion);return Response.json({ok:true,...session,migrated:!!auth.migrated,legacyDevice:!!auth.legacyDevice},{headers});
   }
   if(url.pathname==='/app-monitor/auth/session'&&request.method==='GET'){
     const session=await appMonitorSession(request,env);if(!session.ok)return new Response('Unauthorized',{status:401,headers});
@@ -566,7 +584,7 @@ async function appMonitorRoute(request,env,headers,url){
     return Response.json({ok:true,alias},{headers});
   }
   if(url.pathname==='/app-monitor/day'&&request.method==='GET'){
-    if(!(await appMonitorAdmin(request,env)))return new Response('Unauthorized',{status:401,headers});
+    if(!access&&!(await appMonitorAdmin(request,env)))return new Response('Unauthorized',{status:401,headers});
     const date=url.searchParams.get('date');if(!validDate(date))return new Response('Invalid date',{status:400,headers});
     const prefix='_app-monitor/v1/'+date+'/';let cursor,objects=[],truncated=true;
     while(truncated&&objects.length<5000){const page=await env.APP_MONITOR_DATA.list({prefix,cursor,limit:1000});objects.push(...page.objects);truncated=page.truncated;cursor=page.cursor}

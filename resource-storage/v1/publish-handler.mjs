@@ -32,7 +32,7 @@ export async function handleResourcePublish(request,env,verify){
  if(!isDownloaderCollection(c)||!HASH.test(v||"")||!["begin","part","finish","abort"].includes(action))return json({error:"Not found"},404);
  if(action==="begin"?parts.length!==3:action==="part"?parts.length!==5||!UUID.test(id||""):parts.length!==4||!UUID.test(id||""))return json({error:"Not found"},404);
  if(request.method!==(action==="part"?"PUT":"POST"))return json({error:"Method not allowed"},405);
- try{await verify(request,env.APP_MONITOR_AUTH)}catch{return json({error:"Passkey required"},401)}
+ try{await verify(request,env.APP_MONITOR_AUTH,c,true)}catch{return json({error:"Passkey required"},401)}
  const b=env.RESOURCE_BUCKET,base="resource-storage/"+c+"/",root=base+v+"/";
  const staging=id?"resource-storage-staging/"+c+"/"+v+"/"+id+"/archive.zip":null;
  try{

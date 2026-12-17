@@ -14,6 +14,27 @@ function authResponse(c){return{id:c.id,rawId:bufToB64u(c.rawId),type:c.type,res
 function regResponse(c){const r=c.response;return{id:c.id,rawId:bufToB64u(c.rawId),type:c.type,response:{clientDataJSON:bufToB64u(r.clientDataJSON),attestationObject:bufToB64u(r.attestationObject),transports:r.getTransports?r.getTransports():[],authenticatorData:r.getAuthenticatorData?bufToB64u(r.getAuthenticatorData()):undefined,publicKey:r.getPublicKey&&r.getPublicKey()?bufToB64u(r.getPublicKey()):undefined,publicKeyAlgorithm:r.getPublicKeyAlgorithm?r.getPublicKeyAlgorithm():undefined},clientExtensionResults:c.getClientExtensionResults(),authenticatorAttachment:c.authenticatorAttachment||undefined}}
 
 function create(config={}){
+  const scope=config.approvalScope;
+  if(scope){
+    const regular=create({...config,approvalScope:null});
+    const key='approved.v1.'+scope;
+    const token=()=>sessionStorage.getItem(key);
+    const clear=()=>sessionStorage.removeItem(key);
+    const load=async()=>{await import('/Apps/device-client.js');return window.AppDevice.client(scope)};
+    if(config.approvalButton)load().then(c=>c.button(config.approvalButton,()=>location.reload())).catch(()=>{});
+    return {
+      restoreSession:()=>token()?{token:token()}:regular.restoreSession(),
+      async validateSession(){
+        if(!token())return regular.validateSession();
+        try{return await (await load()).check()}catch{clear();return null}
+      },
+      authHeaders:()=>token()?{'X-App-Monitor-Session':token()}:regular.authHeaders(),
+      async passkeyLogin(){const x=await regular.passkeyLogin();clear();return x},
+      async logout(){if(token())clear();else await regular.logout()},
+      clearCached(){if(token())clear();else regular.clearCached()},
+      get session(){return token()?{token:token()}:regular.session}
+    };
+  }
   const base=String(config.baseUrl||'').replace(/\/$/,'');
   const sessionKey=config.sessionStoreKey||'apps-passkey-auth.v1.session';
   const failureKey=config.failureStoreKey||'apps-passkey-auth.v1.failures';

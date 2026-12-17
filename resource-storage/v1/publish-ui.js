@@ -15,7 +15,20 @@ function startOwnerMonitor(){
  script.onload=()=>window.AppMonitor?.identify({provider:"passkey",authState:"verified"});
  document.head.appendChild(script);
 }
-async function verify(){const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";if(ready)startOwnerMonitor();buttons();return ready}
+let approval;
+import('../../device-client.js').then(()=>{
+ approval=AppDevice.client('resource-publish');
+ approval.button($('login'),verify,async()=>{
+  const i=await readSelection($('archive').files[0],$('index').files[0]);
+  return i.collection
+ });
+}).catch(()=>{});
+async function verify(){
+ if(approval?.token()){
+  try{const x=await approval.check();ready=x.target===(await readSelection($('archive').files[0],$('index').files[0])).collection;
+  $('authStatus').textContent=ready?'Approved for '+x.target:'Request approval for this collection.';buttons();return ready}catch{approval.clear()}
+ }
+ const data=await auth.validateSession();ready=data?.ok===true&&data?.method==="passkey";$("authStatus").textContent=ready?"App Monitor passkey verified":"Sign in with your existing passkey";if(ready)startOwnerMonitor();buttons();return ready}
 $("login").onclick=async()=>{try{await auth.passkeyLogin();await verify()}catch{$("authStatus").textContent="Passkey sign-in failed"}};
 async function readSelection(file,idxFile){
  if(!file||!idxFile)throw Error("Select the ZIP and its matching index.");
@@ -36,7 +49,7 @@ for(const id of ["archive","index"])$(id).onchange=previewSelection;
 $("permission").onchange=buttons;
 $("abort").onclick=()=>{cancelled=true;status("Cancellation requested; finishing current request.")};
 async function call(path,method,body,uploadId){
- const h={Authorization:"Bearer "+auth.session.token};
+ const h={Authorization:"Bearer "+(approval?.token()||auth.session.token)};
  if(uploadId)h["X-Upload-Id"]=uploadId;
  if(!(body instanceof Blob)){h["Content-Type"]="application/json";body=JSON.stringify(body)}
  const r=await fetch(base+path,{method,headers:h,body,cache:"no-store",redirect:"error"});

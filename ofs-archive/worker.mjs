@@ -17,10 +17,10 @@ async function authorize(request,service){
  const token=request.headers.get("X-App-Monitor-Session")||"";
  if(!/^[A-Za-z0-9._-]{32,160}$/.test(token)||!service?.fetch)return false;
  try{
-  const r=await service.fetch(new Request(AUTH_URL,{method:"GET",headers:{"X-App-Monitor-Session":token,Origin:ORIGIN,Accept:"application/json"},redirect:"manual",cache:"no-store"}));
+  const r=await service.fetch(new Request(token.startsWith("dg_")?AUTH_URL.replace("/auth/","/device/"):AUTH_URL,{method:"GET",headers:{"X-App-Monitor-Session":token,Origin:ORIGIN,Accept:"application/json"},redirect:"manual",cache:"no-store"}));
   if(!r.ok)return false;
   const d=await r.json(),expiry=Date.parse(d?.expiresAt);
-  return d?.ok===true&&d.method==="passkey"&&Number.isFinite(expiry)&&expiry>Date.now();
+  return d?.ok===true&&(d.method==="passkey"||(d.method==="device"&&d.scope==="ofs"&&request.method==="GET"))&&Number.isFinite(expiry)&&expiry>Date.now();
  }catch{return false}
 }
 async function exactBody(request,choices){

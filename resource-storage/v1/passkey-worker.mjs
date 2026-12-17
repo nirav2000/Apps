@@ -6,14 +6,24 @@ const SESSION_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-mon
 const ORIGIN="https://nirav2000.github.io";
 const ID=/^[a-z0-9][a-z0-9_-]{0,63}$/;
 const BUILD="resources-passkey-v1-20261207";
-export async function verifyPasskeySession(request,service){
+export async function verifyPasskeySession(request,service,collection="",write=false){
   const session=/^Bearer ([A-Za-z0-9._-]{32,160})$/.exec(request.headers.get("Authorization")||"")?.[1];
   if(!session||!service?.fetch)throw Error("Authentication required");
-  const response=await service.fetch(new Request(SESSION_URL,{method:"GET",
+  const delegated=session.startsWith("dg_");
+  const response=await service.fetch(new Request(delegated?SESSION_URL.replace("/auth/","/device/"):SESSION_URL,{method:"GET",
     headers:{"X-App-Monitor-Session":session,Origin:ORIGIN,Accept:"application/json"},
     redirect:"manual",cache:"no-store"}));
   if(!response.ok)throw Error("Session not verified");
   const data=await response.json();
+  if(delegated){
+    const french=["rd-frenchstories-live","rd-frenchstories-media"].includes(collection);
+    const allowed=(!write&&data.scope==='bubble'&&['bubble-lab','bubble-lab-history'].includes(collection))||
+      (!write&&data.scope==='tang'&&/^(rd-)?tang-/.test(collection))||
+      (french&&(data.scope==="frenchstories-sync"||(!write&&data.scope==="frenchstories-reader")))||
+      (write&&data.scope==="resource-publish"&&data.target===collection&&isDownloaderCollection(collection)&&!french);
+    if(!allowed||data.ok!==true||data.method!=="device"||!(Date.parse(data.expiresAt)>Date.now()))throw Error("Approval required");
+    return true;
+  }
   if(data?.ok!==true||data?.method!=="passkey"||!Number.isFinite(Date.parse(data.expiresAt))||Date.parse(data.expiresAt)<=Date.now())throw Error("Passkey required");
   return true;
 }
@@ -66,7 +76,7 @@ export default {
     const handler=createResourceHandler({bucket:env.RESOURCE_BUCKET,allowedOrigins:[ORIGIN],
       authorize:async(req,collection)=>{
         if(!collections.includes(collection)&&!isDownloaderCollection(collection))return false;
-        return verifyPasskeySession(req,env.APP_MONITOR_AUTH);
+        return verifyPasskeySession(req,env.APP_MONITOR_AUTH,collection);
       }});
     return handler(request);
   }
