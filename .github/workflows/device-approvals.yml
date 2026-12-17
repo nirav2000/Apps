@@ -1,0 +1,48 @@
+name: Verify device approvals
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'device-*.js'
+      - 'device-*.mjs'
+      - '.github/workflows/device-approvals.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test device-approval.test.mjs resource-storage/v1/passkey-worker.test.mjs
+      - run: npm install --no-save playwright@1.56.1 && npx playwright install --with-deps chromium
+      - name: Check live FrenchStories request and App Monitor sign-in controls without credentials
+        run: |
+          node --input-type=module <<'JS'
+          import {chromium} from 'playwright';
+          import assert from 'node:assert/strict';
+          const b=await chromium.launch();
+          try {
+            const page=await b.newPage();
+            const root='https://nirav2000.github.io';
+            page.on('response',r=>{if(r.url().includes('/app-monitor/device/')) console.log(new URL(r.url()).pathname,r.status())});
+            await page.goto(root+'/FrenchStories/course/transfer.html');
+            await page.getByRole('button',{name:'Request App Monitor approval'}).click({timeout:15000});
+            await page.locator('dialog[open] strong').waitFor({timeout:15000});
+            assert.match(await page.locator('dialog strong').innerText(),/^[A-F0-9]{5} [A-F0-9]{5}$/);
+            const poll=await page.waitForResponse(r=>r.url().endsWith('/device/poll')&&r.request().method()==='POST',{timeout:15000});
+            assert.equal((await poll.json()).state,'pending');
+            await page.getByRole('button',{name:'Cancel'}).click();
+            await page.goto(root+'/Apps/app-monitor.html#approvals');
+            assert.equal(await page.locator('#approvalCode').count(),1);
+            assert.equal(await page.locator('#approvalCode').isVisible(),false);
+            await page.locator('#recoveryDetails summary').waitFor({timeout:12000});
+            console.log('Verified code display, pending poll, cancel and locked approval panel.');
+          } finally {await b.close()}
+          JS
