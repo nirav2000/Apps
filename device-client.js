@@ -2,7 +2,7 @@
  const base='https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/device/';
  async function call(action,data,token){
   const r=await fetch(base+action,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{'X-App-Monitor-Session':token}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
-  if(!r.ok)throw Object.assign(Error(({401:'Approval expired or revoked.',413:'Request too large or incomplete.',502:'Cloud service rejected the request.',503:'Cloud service temporarily unavailable.',428:'Sign out and sign back in to approve this request.',429:'Too many requests. Wait a minute.',410:'Code expired or unavailable.',403:'Access denied.',409:'This request has already been handled.'})[r.status]||'Could not verify access. Try again.'),{status:r.status});
+  if(!r.ok)throw Object.assign(Error(({401:'Approval expired or revoked.',413:'Request too large or incomplete.',502:'Cloud service rejected the request.',503:'Cloud service temporarily unavailable.',428:'Your App Monitor session is no longer authorised to approve requests. Sign in again.',429:'Too many requests. Wait a minute.',410:'Code expired or unavailable.',403:'Access denied.',409:'This request has already been handled.'})[r.status]||'Could not verify access. Try again.'),{status:r.status});
   return r.json()
  }
  function el(tag,text){const x=document.createElement(tag);x.textContent=text;return x}
