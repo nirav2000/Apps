@@ -3,6 +3,10 @@
 Current compatible line: **1.2.x**  
 Immutable release: `auth/releases/1.3.0/`
 
+## Private owner-device access is separate
+
+For private GitHub Pages apps behind App Monitor, follow the mandatory [private app registration guide](../../PRIVATE-APP-REGISTRATION.md) and use `device-client.js`. This account/identity SDK is not a replacement for scoped private-resource authorisation. Keep Firebase users and data rules intact.
+
 ## Test first
 
 Use `auth/lab.html` before installing Auth into a real app. The lab defaults to mock adapters using the real Auth API/UI and makes no Firebase writes.

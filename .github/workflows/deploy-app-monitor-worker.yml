@@ -11,6 +11,8 @@ on:
       - "device-approval.mjs"
       - "app-registry.mjs"
       - "app-registry.test.mjs"
+      - "app-registry-ui.test.mjs"
+      - "app-registry-ui.js"
       - "device-client.js"
       - "device-client.test.mjs"
       - "device-approval.test.mjs"
@@ -72,7 +74,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Verify scoped approval lifetime and permissions
-        run: node --test device-approval.test.mjs device-client.test.mjs app-registry.test.mjs
+        run: node --test device-approval.test.mjs device-client.test.mjs app-registry.test.mjs app-registry-ui.test.mjs
       - name: Verify passkey-to-Firebase owner bridge
         run: |
           node --check french-teaching/v1/firebase-passkey-bridge.js

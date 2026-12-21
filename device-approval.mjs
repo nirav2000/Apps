@@ -2,35 +2,18 @@ import {registeredApp} from './app-registry.mjs';
 // Separate from admin sessions. Each consumer enforces its own exact scope.
 const root='_app-monitor/v2/security/', prefix=root+'device/';
 const origin='https://nirav2000.github.io';
-export const scopes=new Map([
- ['frenchstories-sync','FrenchStories · publish library and media, sync coverage and reading progress'],
- ['frenchstories-reader','FrenchStories · read library and coverage, sync reading progress'],
- ['frenchstories-dashboard','FrenchStories · view dashboard'],
- ['biz-catalog','Biz · read private app catalogue'],
- ['version-lab','Version Lab · read and edit reviews'],
- ['resource-publish','Resource Downloader · publish to the specified collection'],
- ['tang','Tang Maths · access material and update progress'],
- ['nvr','NVR · read private material and edit review notes'],
- ['bubble','Bubble Lab · read research data and history'],
- ['ofs','OFS Pupil Viewer · read snapshots and assessments'],
- ['cbdfb','CBDFB · read private archive'],
- ['translation','Translation Lab · use translation providers within existing quotas'],
- ['warranty','Warranty Ease · manage private records, attachments and backups'],
- ['maths-coding-guides','Maths Coding Worksheets · read private guides'],
- ['monitor','App Monitor · view daily activity']
-]);
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 const random=()=>crypto.randomUUID().replaceAll('-','');
 const read=async(b,key)=>{const o=await b.get(key);return o&&{value:await o.json(),etag:o.etag}};
-const config=async(b,scope)=>{const app=await registeredApp(b,scope);return app?{...app,label:app.name+' · read private resources'}:scopes.has(scope)?{enabled:true,label:scopes.get(scope),approvalDuration:'session'}:null};
-const valid=async(b,x)=>{if(!x||!(x.until>Date.now()))return false;const c=await config(b,x.scope);return !!(c?.enabled&&(c.revision===x.revision||(x.scope==='maths-coding-guides'&&c.revision==='maths-v1'&&!x.revision)))};
+const config=async(b,scope)=>{const app=await registeredApp(b,scope);return app?{...app,label:app.name+' · '+(app.permission||'read private resources')}:null};
+const valid=async(b,x)=>{if(!x||!(x.until>Date.now()))return false;const c=await config(b,x.scope);return !!(c?.enabled&&(c.revision===x.revision||(c.fixed&&['maths-v1','migrated-v1'].includes(c.revision)&&!x.revision&&x.permanent!==true)))};
 const permanentUntil=Date.UTC(9999,0,1);
 const active=async(b,x)=>await valid(b,x)&&x.state==='active'&&(x.permanent===true?Boolean(x.revision):await parentOK(b,x));
 const proofPattern=/^[a-f0-9]{64}$/;
 const WORDS='apple apron arrow autumn badge baker bamboo banana basket beach bean bear bee bell berry bird biscuit bloom boat book boot bottle branch bread breeze brick bridge brook brush bunny cabin cake camel candle canoe cape carrot castle cat cedar chalk cherry chess chick cloud clover coast cocoa comet coral corn couch crab crane cream creek crown cup daisy dawn deer desk dove dragon dream drum duck dune eagle earth elm fern fig finch firefish flax flock flute foam forest fork fox frog frost fruit garden gate gecko gem ginger glass globe grape grass green grove gull harp hat hawk hazel hill honey horse house ice ivy jade jar jasmine jay jelly jewel kite kitten kiwi lake lamb lamp leaf lemon lily lime lion lizard lock lotus maple marble meadow melon mint mist moon moss mouse muffin nest night north nut oak ocean olive onion orange orchid otter owl panda paper peach pear pebble penguin pepper petal piano pine plum pond poppy puffin pumpkin rabbit rain raven reef ribbon river robin rose ruby sail salt sand scarf seal seed shell sheep silver sky snail snow soap sock sparrow spice spoon spring star stone storm stream sugar sun swan table tea teal tiger toast tomato tower train tree tulip turtle violet walnut wave whale wheat willow wind wing winter wolf wood wren yarn zebra'.split(' ');
 const phraseKey=p=>prefix+'phrases/'+p.replace(' ','-');
 const phrasePattern=/^[a-z]{2,16} [a-z]{2,16}$/;
-const publicRequest=async(b,code,x)=>{const c=await config(b,x.scope);return {code,phrase:x.phrase||'',label:c.label,target:x.target,device:x.device,browser:x.browser,os:x.os,until:x.until,approvalDuration:c.approvalDuration}};
+const publicRequest=async(b,code,x)=>{const c=await config(b,x.scope);return {code,phrase:x.phrase||'',label:c.label,target:x.target,device:x.device,browser:x.browser,os:x.os,until:x.until,approvalDuration:x.revision?c.approvalDuration:'session'}};
 async function reservePhrase(b,code,until,now){
  for(let i=0;i<8;i++){
   const n=crypto.getRandomValues(new Uint32Array(2)),first=WORDS[n[0]%WORDS.length],second=WORDS[n[1]%WORDS.length];
@@ -169,8 +152,11 @@ export async function device(request,env,headers,{admin,context,google}){
  // The authenticated, unexpired administrator session is sufficient for explicit approval.
  // Only a passkey administrator can explicitly approve durable registered-app access.
  const c=await config(b,x.scope);
- const permanent=action==='approve'&&!!x.revision&&c.approvalDuration==='until-revoked';
- if(permanent&&a.record.method!=='passkey')return fail(403);
+ const wantsPermanent=action==='approve'&&!!x.revision&&c.approvalDuration==='until-revoked';
+ // Preserve recovery access to the previously recovery-compatible dedicated
+ // scopes, but never issue a durable grant from a recovery session.
+ if(wantsPermanent&&a.record.method!=='passkey'&&c.source!=='dedicated')return fail(403);
+ const permanent=wantsPermanent&&a.record.method==='passkey';
  return await change({state:action==='approve'?'approved':'denied',permanent,parent:a.hash,parentExpiry:Date.parse(a.record.expiresAt),decided:now})?send({ok:true}):fail(409)
  }catch{return fail(503)}
 }

@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {registeredApp} from './app-registry.mjs'
 import {device,grant} from './device-approval.mjs'
 import {verifyPasskeySession} from './resource-storage/v1/passkey-worker.mjs'
 import {createHash} from 'node:crypto'
@@ -62,6 +63,7 @@ for(const method of ['recovery','passkey'])test(method+' session can approve mul
  record.expiresAt=new Date(Date.now()+8*3600000).toISOString();
  await b.put(root+'sessions/owner.json',JSON.stringify(record));
  for(const scope of ['frenchstories-sync','tang']){
+  const app=await registeredApp(b,scope);await b.put(root+'app-registry/'+scope+'.json',JSON.stringify({...app,approvalDuration:'session',revision:'test-session'}));
   const code=await issue(scope);
   assert.ok(code);
   assert.equal((await call('review',{code},'owner')).status,200);

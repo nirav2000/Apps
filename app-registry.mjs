@@ -3,22 +3,49 @@ const ROOT='_app-monitor/v2/security/app-registry/';
 const ORIGIN='https://nirav2000.github.io';
 export const ID=/^[a-z][a-z0-9-]{2,63}$/;
 export const FILE=/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\.(?:json|pdf|txt|csv|png|jpg|jpeg|webp|zip)$/;
-const seed={appId:'maths-coding-guides',name:'Maths Coding Worksheets',url:ORIGIN+'/Apps/maths-coding-guides.html',source:'github',resources:['guides.json'],approvalDuration:'until-revoked',enabled:true,revision:'maths-v1'};
+// One-time migration catalogue. These are registered defaults; the R2 record
+// overrides them on the first management edit. Existing endpoint capabilities
+// stay fixed; only approval policy and display metadata are registry-managed.
+const dedicated=[
+ ['frenchstories-sync','FrenchStories','/FrenchStories/','publish library and media, sync coverage and reading progress'],
+ ['frenchstories-reader','FrenchStories Course','/FrenchStories/course/','read library and coverage, sync reading progress'],
+ ['frenchstories-dashboard','FrenchStories Dashboard','/FrenchStories/','view dashboard'],
+ ['biz-catalog','Biz','/Apps/','read private app catalogue'],
+ ['version-lab','Version Lab','/Apps/version-lab/','read and edit reviews'],
+ ['resource-publish','Resource Downloader','/Apps/resource-storage/v1/publish.html','publish to the specified collection'],
+ ['tang','Tang Maths','/TangMath/','access material and update progress'],
+ ['nvr','NVR','/NVR/','read private material and edit review notes'],
+ ['bubble','Bubble Lab','/BubbleLab/','read research data and history'],
+ ['ofs','OFS Pupil Viewer','/OFSPupilViewer/','read snapshots and assessments'],
+ ['cbdfb','CBDFB','/CBDFB/','read private archive'],
+ ['translation','Translation Lab','/TranslationLab/','use translation providers within existing quotas'],
+ ['warranty','Warranty Ease','/WarrantyEase/','manage private records, attachments and backups'],
+ ['monitor','App Monitor Activity','/Apps/app-monitor.html','view daily activity only (not administrator access)']
+];
+const defaults=new Map(dedicated.map(([appId,name,path,permission])=>[appId,{appId,name,url:ORIGIN+path,permission,source:'dedicated',resources:[],approvalDuration:'until-revoked',enabled:true,revision:'migrated-v1',fixed:true}]));
+defaults.set('maths-coding-guides',{appId:'maths-coding-guides',name:'Maths Coding Worksheets',url:ORIGIN+'/Apps/maths-coding-guides.html',permission:'read private guides',source:'github',resources:['guides.json'],approvalDuration:'until-revoked',enabled:true,revision:'maths-v1',fixed:true});
 const read=async(b,id)=>{const o=await b.get(ROOT+id+'.json');return o?{record:await o.json(),etag:o.etag}:null};
+function effective(id,stored){
+ const seed=defaults.get(id);
+ if(!stored)return seed||null;
+ // Fixed source and original capability description cannot be overwritten,
+ // including by a stored record created under the earlier registry release.
+ return seed?{...stored,appId:id,source:seed.source,resources:seed.resources,permission:seed.permission,fixed:true}:stored;
+}
 export async function registeredApp(b,id){
  if(typeof id!=='string'||!ID.test(id))return null;
- return (await read(b,id))?.record||(id===seed.appId?seed:null);
+ return effective(id,(await read(b,id))?.record);
 }
 const reply=(body,status,headers)=>Response.json(body,{status,headers:{...headers,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
-function normalise(d,id){
+function normalise(d,id,seed){
  if(!d||typeof d.name!=='string'||!d.name.trim()||d.name.length>100||typeof d.url!=='string'||d.url.length>500)throw Error();
  const url=new URL(d.url);
  if(url.origin!==ORIGIN||url.username||url.password||url.search||url.hash||!url.pathname.startsWith('/'))throw Error();
- if(!['github','r2'].includes(d.source)||!['session','until-revoked'].includes(d.approvalDuration)||typeof d.enabled!=='boolean')throw Error();
+ if(!(seed?d.source===seed.source:['github','r2'].includes(d.source))||!['session','until-revoked'].includes(d.approvalDuration)||typeof d.enabled!=='boolean')throw Error();
  if(!Array.isArray(d.resources)||d.resources.length>20||d.resources.some(x=>typeof x!=='string'||!FILE.test(x))||new Set(d.resources).size!==d.resources.length)throw Error();
  return {appId:id,name:d.name.trim(),url:url.href,source:d.source,resources:d.resources,approvalDuration:d.approvalDuration,enabled:d.enabled};
 }
-export async function registryRoute(request,env,headers,admin,legacyScopes){
+export async function registryRoute(request,env,headers,admin){
  const b=env.APP_MONITOR_DATA,url=new URL(request.url);
  const send=(x,s=200)=>reply(x,s,headers);
  if(request.headers.get('Origin')!==ORIGIN||url.search)return send({error:'Forbidden origin or query'},403);
@@ -27,9 +54,13 @@ export async function registryRoute(request,env,headers,admin,legacyScopes){
  if(session.record?.method!=='passkey'||!(Date.parse(session.record.expiresAt)>Date.now()))return send({error:'Administrator passkey required'},403);
  try{
   if(url.pathname==='/app-monitor/apps'&&request.method==='GET'){
-   const apps=new Map([[seed.appId,seed]]);let cursor;
-   do{const page=await b.list({prefix:ROOT,limit:100,cursor});for(const o of page.objects){const x=await b.get(o.key);if(x){const a=await x.json();apps.set(a.appId,a)}}cursor=page.truncated?page.cursor:null}while(cursor);
-   return send({apps:[...apps.values()].sort((a,b)=>a.appId.localeCompare(b.appId)),legacy:[...legacyScopes].filter(([id])=>id!==seed.appId).map(([appId,name])=>({appId,name,approvalDuration:'session'}))});
+   const apps=new Map(defaults);let cursor;
+   do{const page=await b.list({prefix:ROOT,limit:100,cursor});for(const o of page.objects){const x=await b.get(o.key);if(x){const a=await x.json();apps.set(a.appId,effective(a.appId,a))}}cursor=page.truncated?page.cursor:null}while(cursor);
+   return send({apps:[...apps.values()].sort((a,b)=>a.appId.localeCompare(b.appId)),legacy:[]});
+  }
+  const lookup=url.pathname.match(/^\/app-monitor\/apps\/([a-z][a-z0-9-]{2,63})$/);
+  if(lookup&&request.method==='GET'){
+   const app=await registeredApp(b,lookup[1]);return app?send(app):send({error:'App not found'},404)
   }
   const create=url.pathname==='/app-monitor/apps/register'&&request.method==='POST';
   const match=url.pathname.match(/^\/app-monitor\/apps\/([a-z][a-z0-9-]{2,63})$/);
@@ -37,15 +68,15 @@ export async function registryRoute(request,env,headers,admin,legacyScopes){
   if(!/^application\/json\b/.test(request.headers.get('Content-Type')||''))return send({error:'JSON required'},415);
   const length=Number(request.headers.get('Content-Length'));if(!(length>0&&length<=8192))return send({error:'Invalid request size'},413);
   const d=await request.json(),id=create?d.appId:match[1];
-  if(typeof id!=='string'||!ID.test(id)||['register','admin','security','owner'].includes(id)||(legacyScopes.has(id)&&id!==seed.appId))return send({error:'Reserved or invalid app ID'},400);
-  const stored=await read(b,id),prior=stored?.record||(id===seed.appId?seed:null);
+  if(typeof id!=='string'||!ID.test(id)||['register','admin','security','owner'].includes(id))return send({error:'Reserved or invalid app ID'},400);
+  const stored=await read(b,id),seed=defaults.get(id),prior=effective(id,stored?.record);
   if(create&&prior)return send({error:'App already registered'},409);
   if(!create&&!prior)return send({error:'App not found'},404);
   if(!create&&d.revision!==prior.revision)return send({error:'App changed; refresh before editing'},409);
-  let app;try{app=normalise({...prior,...d},id)}catch{return send({error:'Invalid app settings'},400)}
-  // The legacy Maths URL remains a fixed route. Its registered data source is immutable.
-  if(id===seed.appId&&(app.source!==seed.source||JSON.stringify(app.resources)!==JSON.stringify(seed.resources)))return send({error:'Maths source is fixed for compatibility'},400);
-  const record={...app,revision:crypto.randomUUID(),updatedAt:new Date().toISOString()};
+  let app;try{app=normalise({...prior,...d},id,seed)}catch{return send({error:'Invalid app settings'},400)}
+  // Dedicated capability declarations and the original Maths source are immutable.
+  if(seed&&(app.source!==seed.source||JSON.stringify(app.resources)!==JSON.stringify(seed.resources)))return send({error:'Existing scope capability is fixed for compatibility'},400);
+  const record={...app,...(seed?{permission:seed.permission,fixed:true}:{}),revision:crypto.randomUUID(),updatedAt:new Date().toISOString()};
   if(!await b.put(ROOT+id+'.json',JSON.stringify(record),{onlyIf:stored?{etagMatches:stored.etag}:{etagDoesNotMatch:'*'}}))return send({error:'App changed; retry'},409);
   return send(record,create?201:200);
  }catch{return send({error:'Registry unavailable'},503)}
@@ -58,7 +89,7 @@ export async function registeredResource(request,env,headers,access,fetcher=fetc
  if(request.method!=='GET'||url.search||!m||!FILE.test(m[2]))return send({error:'Invalid resource request'},400);
  if(access.scope!==m[1])return send({error:'Permission denied'},403);
  const app=await registeredApp(env.APP_MONITOR_DATA,m[1]);
- if(!app?.enabled||access.revision!==app.revision||!app.resources.includes(m[2]))return send({error:'Permission denied'},403);
+ if(!app?.enabled||app.source==='dedicated'||access.revision!==app.revision||!app.resources.includes(m[2]))return send({error:'Permission denied'},403);
  try{
   const file=m[2];let body;
   if(app.source==='r2'){

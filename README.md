@@ -20,6 +20,10 @@ App Monitor includes a passkey-protected [Repository Privacy Register](app-monit
 
 A fail-closed [private-to-public Pages workflow template](docs/templates/private-app-publish.yml) documents how validated builds can publish only approved public assets without revealing the private development repository.
 
+## Mandatory private app registration
+
+For every private app, follow [PRIVATE-APP-REGISTRATION.md](PRIVATE-APP-REGISTRATION.md) and [AGENTS.md](AGENTS.md): register the app once through [App Monitor](https://nirav2000.github.io/Apps/app-monitor.html#appRegistration), use `device-client.js`, and keep private resources behind scoped server access. The registration API and prefilled approval form replace per-app Worker edits. New device approvals remain valid until revoked following passkey confirmation; administrator sessions remain separate. The developer guide includes the draft-link generator and release checklist.
+
 ## Architecture and monitoring review
 
 See [APP_REVIEW.md](APP_REVIEW.md) for the living register covering app persistence, Firebase projects/databases, authentication, Firebase usage instrumentation, App Monitor identity/device linkage, and the implementation backlog.

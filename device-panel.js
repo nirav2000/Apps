@@ -43,7 +43,7 @@
   row.append(header);
   const scope=[permission.join(' · '),x.target].filter(Boolean).join(' · ');
   if(scope)row.append(element('div','approval-request__scope',scope));
-  if(x.approvalDuration==='until-revoked')row.append(element('div','approval-request__scope','Trusted device · access continues until revoked'))
+  if(x.approvalDuration==='until-revoked')row.append(element('div','approval-request__scope','Trusted device · access continues until revoked (passkey confirmation required)'))
   const words=element('div','approval-request__words');
   words.append(element('div','approval-request__hint','Match the words on your device'),element('strong','approval-request__phrase',x.phrase||x.code.toUpperCase().match(/.{5}/g).join(' ')));
   row.append(words);

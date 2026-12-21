@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {registryRoute,registeredResource} from './app-registry.mjs';
-import {device,grant,scopes} from './device-approval.mjs';
+import {device,grant} from './device-approval.mjs';
 const origin='https://nirav2000.github.io',base='https://example.invalid/app-monitor/',root='_app-monitor/v2/security/';
 const secret='a'.repeat(64),proof=createHash('sha256').update(secret).digest('hex');
 function fixture(){
@@ -11,7 +11,7 @@ function fixture(){
  b.put(root+'sessions/owner.json',JSON.stringify(record));
  const admin=async r=>({ok:r.headers.get('X-App-Monitor-Session')==='owner',hash:'owner',record});
  const req=(path,method='GET',data,token='',o=origin)=>{const body=data===undefined?undefined:JSON.stringify(data);return new Request(base+path,{method,body,headers:{Origin:o,'Content-Type':'application/json','Content-Length':String(body?.length||0),'X-App-Monitor-Session':token}})};
- const api=(p,method,d,t='owner',o)=>registryRoute(req(p,method,d,t,o),env,{},admin,scopes);
+ const api=(p,method,d,t='owner',o)=>registryRoute(req(p,method,d,t,o),env,{},admin);
  const dev=(p,d,t='')=>device(req('device/'+p,d===undefined?'GET':'POST',d,t),env,{}, {admin,context:()=>({device:'Mac'})});
  const app={appId:'example-private',name:'Example',url:origin+'/Apps/example.html',source:'github',resources:['data.json'],approvalDuration:'until-revoked',enabled:true};
  const register=async (d=app)=>{const r=await api('apps/register','POST',d);assert.equal(r.status,201);return r.json()};
@@ -24,9 +24,10 @@ test('admin-only registration; rejects reserved IDs, arbitrary paths, origins an
  assert.equal((await f.api('apps/register','POST',f.app,'dg_fake')).status,401);
  assert.equal((await f.api('apps/register','POST',f.app,'owner','https://other.invalid')).status,403);
  f.record.method='recovery';assert.equal((await f.api('apps/register','POST',f.app)).status,403);f.record.method='passkey';
- for(const d of [{...f.app,appId:'tang'},{...f.app,appId:'admin'},{...f.app,resources:['../secret.json']},{...f.app,url:'https://evil.invalid/'},{...f.app,source:'https://evil.invalid'}])assert.equal((await f.api('apps/register','POST',d)).status,400);
+ assert.equal((await f.api('apps/register','POST',{...f.app,appId:'tang'})).status,409);
+ for(const d of [{...f.app,appId:'admin'},{...f.app,resources:['../secret.json']},{...f.app,url:'https://evil.invalid/'},{...f.app,source:'https://evil.invalid'}])assert.equal((await f.api('apps/register','POST',d)).status,400);
  await f.register();assert.equal((await f.api('apps/register','POST',f.app)).status,409);
- const {apps,legacy}=await (await f.api('apps','GET')).json();assert.ok(apps.some(a=>a.appId===f.app.appId));assert.ok(apps.some(a=>a.appId==='maths-coding-guides'));assert.ok(legacy.some(a=>a.appId==='tang'))
+ const {apps,legacy}=await (await f.api('apps','GET')).json();assert.ok(apps.some(a=>a.appId===f.app.appId));assert.ok(apps.some(a=>a.appId==='maths-coding-guides'));assert.ok(apps.some(a=>a.appId==='tang'&&a.fixed));assert.equal(legacy.length,0);assert.equal((await f.api('apps/'+f.app.appId,'GET')).status,200);assert.equal((await f.api('apps/unknown-app','GET')).status,404);assert.equal((await f.api('apps/'+f.app.appId,'GET',undefined,'')).status,401)
 });
 test('durable two-word approval survives parent expiry, stays scoped and is individually revocable',async()=>{
  const f=fixture();await f.register();const {token,until}=await f.approve(f.app.appId);assert.ok(token);assert.ok(until>Date.now()+365*86400000);
@@ -67,4 +68,49 @@ test('R2 reader uses only its own dedicated prefix',async()=>{
  const f=fixture();await f.register({...f.app,source:'r2'});const {token}=await f.approve(f.app.appId);await f.b.put('_private-apps/v1/example-private/data.json','{"ok":true}');
  const req=f.req('private-apps/example-private/data.json','GET',undefined,token),access=await grant(req,f.env);
  const r=await registeredResource(req,f.env,{},access,()=>{throw Error('no upstream')});assert.deepEqual(await r.json(),{ok:true})
+});
+
+const migrated=['frenchstories-sync','frenchstories-reader','frenchstories-dashboard','biz-catalog','version-lab','resource-publish','tang','nvr','bubble','ofs','cbdfb','translation','warranty','monitor','maths-coding-guides'];
+test('all 15 existing scopes are managed registrations, with immutable exact capabilities',async()=>{
+ const f=fixture(),{apps,legacy}=await (await f.api('apps','GET')).json();
+ assert.deepEqual(apps.map(a=>a.appId).sort(),[...migrated].sort());assert.deepEqual(legacy,[]);
+ for(const a of apps){
+  assert.equal(a.fixed,true);assert.equal(a.approvalDuration,'until-revoked');assert.ok(a.permission);
+  const r=await f.api('apps/'+a.appId,'PATCH',{revision:a.revision,source:'r2',resources:['secret.json']});assert.equal(r.status,400);
+ }
+ assert.equal((await f.api('apps/register','POST',{...f.app,source:'dedicated'})).status,400)
+});
+for(const id of migrated)test('migrated '+id+' grants durable access only to its original scope and can be disabled',async()=>{
+ const f=fixture(),a=(await (await f.api('apps','GET')).json()).apps.find(a=>a.appId===id);
+ const d={scope:id,proof,words:true,...(id==='resource-publish'?{target:'rd-example'}:{})};
+ const x=await (await f.dev('request',d)).json();assert.ok(x.code);
+ const review=await (await f.dev('review',{code:x.code},'owner')).json();
+ assert.ok(review.label.includes(a.permission));assert.equal(review.approvalDuration,'until-revoked');
+ assert.equal((await f.dev('approve',{code:x.code},'owner')).status,200);
+ const {token}=await (await f.dev('poll',{code:x.code,secret})).json();assert.ok(token);
+ f.m.delete(root+'sessions/owner.json');
+ const session=await (await f.dev('session',undefined,token)).json();assert.equal(session.scope,id);assert.equal(session.permanent,true);
+ if(id==='resource-publish')assert.equal(session.target,'rd-example');
+ const access=await grant(f.req('private-apps/example-private/data.json','GET',undefined,token),f.env);assert.equal(access.scope,id);
+ assert.equal((await registeredResource(f.req('private-apps/example-private/data.json'),f.env,{},access)).status,403);
+ await f.b.put(root+'sessions/owner.json',JSON.stringify(f.record));
+ assert.equal((await f.api('apps/'+id,'PATCH',{revision:a.revision,enabled:false})).status,200);
+ assert.equal((await f.dev('session',undefined,token)).status,401);
+ assert.equal((await f.dev('request',d)).status,400)
+});
+test('pre-migration temporary grants are never elevated, and can be revoked in the registry',async()=>{
+ const f=fixture(),token='dg_'+'a'.repeat(64),id=createHash('sha256').update(token).digest('hex');
+ const grantKey=root+'device/grants/'+id;
+ await f.b.put(grantKey,JSON.stringify({scope:'tang',state:'active',until:Date.now()+500000,parent:'owner'}));
+ const s=await (await f.dev('session',undefined,token)).json();assert.equal(s.permanent,false);
+ f.m.delete(root+'sessions/owner.json');assert.equal((await f.dev('session',undefined,token)).status,401);
+ await f.b.put(root+'sessions/owner.json',JSON.stringify(f.record));
+ const a=(await (await f.api('apps','GET')).json()).apps.find(a=>a.appId==='tang');
+ assert.equal((await f.api('apps/tang','PATCH',{revision:a.revision})).status,200);
+ assert.equal((await f.dev('session',undefined,token)).status,401)
+});
+test('recovery-only administrator can still grant temporary dedicated access, never permanent',async()=>{
+ const f=fixture();f.record.method='recovery';f.record.recoveryVersion='1';await f.b.put(root+'sessions/owner.json',JSON.stringify(f.record));await f.b.put(root+'recovery.json',JSON.stringify({updatedAt:'1'}));
+ const {token,until}=await f.approve('frenchstories-reader');assert.equal(until,Date.parse(f.record.expiresAt));
+ const s=await (await f.dev('session',undefined,token)).json();assert.equal(s.permanent,false)
 });
