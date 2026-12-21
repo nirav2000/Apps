@@ -96,7 +96,7 @@ export async function registeredResource(request,env,headers,access,fetcher=fetc
    const o=await env.APP_MONITOR_DATA.get('_private-apps/v1/'+app.appId+'/'+file);
    if(!o)return send({error:'Resource not found'},404);body=o.body;
   }else if(app.source==='github'){
-   const token=String(env.BIZ_CATALOG_GITHUB_TOKEN||'').trim();if(!token)return send({error:'Resource unavailable'},503);
+   const token=String(env.BIZ_CATALOG_GITHUB_TOKEN||env.REPOSITORY_PRIVACY_GITHUB_TOKEN||env.NOTES_GITHUB_ISSUES_TOKEN||'').trim();if(!token)return send({error:'Resource unavailable'},503);
    const r=await fetcher('https://api.github.com/repos/nirav2000/Biz/contents/ideas/'+app.appId+'/private-data/'+file+'?ref=main',{redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github.raw+json','User-Agent':'apps-private-reader','X-GitHub-Api-Version':'2022-11-28'}});
    if(!r.ok)return send({error:'Resource unavailable'},r.status===404?404:502);body=r.body;
   }else return send({error:'Resource unavailable'},503);
