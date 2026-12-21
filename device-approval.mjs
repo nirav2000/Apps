@@ -15,6 +15,7 @@ const scopes=new Map([
  ['cbdfb','CBDFB · read private archive'],
  ['translation','Translation Lab · use translation providers within existing quotas'],
  ['warranty','Warranty Ease · manage private records, attachments and backups'],
+ ['maths-coding-guides','Maths Coding Worksheets · read private guides'],
  ['monitor','App Monitor · view daily activity']
 ]);
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
