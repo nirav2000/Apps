@@ -1,11 +1,11 @@
-// Only the App Monitor router's verified administrator passkey session is accepted.
+// Accept verified administrator passkeys or the exact worksheet device scope.
 const SOURCE='https://api.github.com/repos/nirav2000/Biz/contents/ideas/maths-coding-guides/private-data/guides.json?ref=main';
 const MAX=1024*1024;
 const safeHeaders=headers=>({...headers,'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
 const json=(body,status,headers)=>Response.json(body,{status,headers:safeHeaders(headers)});
 export async function mathsCodingGuides(request,env,headers,session,fetcher=fetch){
  if(!session?.ok)return json({error:'Authentication required'},401,headers);
- if(session.record?.method!=='passkey')return json({error:'Administrator passkey required'},403,headers);
+ if(session.record?.method!=='passkey'&&!(session.record?.method==='device'&&session.record?.scope==='maths-coding-guides'))return json({error:'Worksheet approval required'},403,headers);
  if(request.method!=='GET')return json({error:'Method not allowed'},405,headers);
  const token=String(env.BIZ_CATALOG_GITHUB_TOKEN||'').trim();
  if(!token)return json({error:'Private content credential is not configured'},503,headers);
