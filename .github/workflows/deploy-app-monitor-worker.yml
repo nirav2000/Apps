@@ -6,6 +6,8 @@ on:
     branches: ["main"]
     paths:
       - "app-monitor-worker.js"
+      - "french-stories-private.js"
+      - "tests/french-stories-private.test.mjs"
       - "device-approval.mjs"
       - "device-approval.test.mjs"
       - ".github/workflows/deploy-app-monitor-worker.yml"
@@ -77,6 +79,7 @@ jobs:
           node --experimental-default-type=module --check nvr-private-data.js
           node --experimental-default-type=module --test tests/nvr-private-data.test.mjs
           node --experimental-default-type=module --test tests/tang-private-data.test.mjs
+          node --experimental-default-type=module --test tests/french-stories-private.test.mjs
           node --test scripts/preserve-app-monitor-bindings.test.mjs
           node --experimental-default-type=module --check app-monitor-privacy.js
           node --experimental-default-type=module --test app-monitor-repository-privacy.test.mjs
@@ -160,6 +163,7 @@ jobs:
           test "$healthy" = 'yes'
           node tests/app-monitor-auth-live.mjs
           test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/inclass-observe/devices")" = 401
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "${APP_MONITOR_API_BASE:-https://apps-monitor-api.nirav2000-github.workers.dev}/app-monitor/french-stories/update")" = 401
           for path in curriculum videos files files/Tang-Math-Grade-K.zip; do
             test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/tang/$path")" = 401
           done
@@ -224,6 +228,7 @@ jobs:
           nvr_code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' 'https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/nvr/activities')
           echo "Private NVR endpoint unauthenticated HTTP: $nvr_code"
           test "$nvr_code" = "401"
+          test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "${APP_MONITOR_API_BASE:-https://apps-monitor-api.nirav2000-github.workers.dev}/app-monitor/french-stories/update")" = 401
           for path in curriculum videos files files/Tang-Math-Grade-K.zip; do
             test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/tang/$path")" = 401
           done

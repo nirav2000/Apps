@@ -1,7 +1,7 @@
-// Only the two fixed read routes below may access the private R2 prefix.
+// Only these fixed read routes may access the private R2 prefix.
 const root = 'https://api.github.com/repos/nirav2000/Biz/contents/ideas/french-stories/';
 const prefix = '_app-monitor/v2/private/french-stories/v1/';
-const limits = {layout: 524288, snapshot: 40 * 1024 * 1024};
+const limits = {layout: 524288, snapshot: 40 * 1024 * 1024, update: 1024 * 1024};
 
 export async function frenchStories(request, env, cors, session, fetcher = fetch) {
   const headers = {...cors, 'Cache-Control':'private, no-store', 'Content-Type':'text/plain; charset=utf-8',
@@ -11,7 +11,7 @@ export async function frenchStories(request, env, cors, session, fetcher = fetch
   if (session.record?.method !== 'passkey' && !(session.record?.method==='device' && session.record.scope==='frenchstories-dashboard')) return reply('Passkey required',403);
   if (request.method !== 'GET') return reply('Read only',405);
   const url = new URL(request.url);
-  const mode = /^\/app-monitor\/french-stories\/(layout|snapshot)$/.exec(url.pathname)?.[1];
+  const mode = /^\/app-monitor\/french-stories\/(layout|snapshot|update)$/.exec(url.pathname)?.[1];
   if (!mode || url.search) return reply('Unknown view',404);
   const bucket=env.APP_MONITOR_DATA, key=prefix+mode;
   const token=String(env.BIZ_CATALOG_GITHUB_TOKEN || env.REPOSITORY_PRIVACY_GITHUB_TOKEN || env.NOTES_GITHUB_ISSUES_TOKEN || '').trim();
@@ -34,23 +34,27 @@ export async function frenchStories(request, env, cors, session, fetcher = fetch
           if (!layout.includes('__SNAPSHOT__') || layout.length>limits.layout) throw Error();
           await bucket.put(key,layout);
         } else {
-          const progress=await (await read('PROGRESS.md')).text();
-          const id=/snapshots\/(\d{8}-\d{6}-\d{6})\/dashboard\.html/.exec(progress)?.[1];
-          if(!id) throw Error('snapshot-index');
-          const dir='snapshots/'+id+'/';
+          const isUpdate=mode==='update';
+          const index=isUpdate?'UPDATE.md':'PROGRESS.md';
+          const progress=await (await read(index)).text();
+          const id=(isUpdate?/updates\/(\d{8}-\d{6}-\d{6})\/report\.html/:/snapshots\/(\d{8}-\d{6}-\d{6})\/dashboard\.html/).exec(progress)?.[1];
+          if(!id) throw Error(mode+'-index');
+          const dir=(isUpdate?'updates/':'snapshots/')+id+'/';
           const tag=cached?.customMetadata?.folder===id ? cached.customMetadata.etag : null;
-          const res=await read(dir+'dashboard.html',tag);
+          const res=await read(dir+(isUpdate?'report.html':'dashboard.html'),tag);
           if(res.status===200){
-            if(Number(res.headers.get('content-length'))>limits.snapshot) throw Error('snapshot-size');
+            if(Number(res.headers.get('content-length'))>limits[mode]) throw Error(mode+'-size');
             const bytes=await res.arrayBuffer();
-            if(bytes.byteLength<1000 || bytes.byteLength>limits.snapshot ||
-                !new TextDecoder().decode(bytes.slice(0,64)).startsWith('<!doctype html>')) throw Error('snapshot-format');
+            const head=new TextDecoder().decode(bytes.slice(0,isUpdate?2048:64));
+            if(bytes.byteLength<1000 || bytes.byteLength>limits[mode] ||
+                !head.startsWith('<!doctype html>') ||
+                (isUpdate&&!head.includes('<title>French Stories · Community update</title>'))) throw Error(mode+'-format');
             const etag=res.headers.get('etag')||'';
             await bucket.put(key,bytes,{customMetadata:{etag,folder:id}});
           }
         }
       } catch (e) {
-        if(!cached) return reply(/^(repository-(credential|[0-9]{3})|snapshot-(index|size|format))$/.test(e.message)?e.message:'storage-unavailable',503);
+        if(!cached) return reply(/^(repository-(credential|[0-9]{3})|(snapshot|update)-(index|size|format))$/.test(e.message)?e.message:'storage-unavailable',503);
         headers['X-French-Stories-Backup']='1';
         headers['Access-Control-Expose-Headers']='X-French-Stories-Backup';
       }
