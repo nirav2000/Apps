@@ -137,9 +137,9 @@ jobs:
           # Temporary candidate only: inherit all production bindings in the next step.
           node -e 'const fs=require("fs"),v=JSON.parse(fs.readFileSync("wrangler-app-monitor.jsonc","utf8"));delete v.secrets;fs.writeFileSync(".wrangler-stage.jsonc",JSON.stringify(v))'
           trap 'rm -f .wrangler-stage.jsonc' EXIT
-          npx wrangler versions upload -c .wrangler-stage.jsonc --tag "$tag" --message "Undeployed raw candidate $GITHUB_SHA"
-          npx wrangler versions list --name apps-monitor-api --json > "$RUNNER_TEMP/versions-after-upload.json"
-          node -e 'const fs=require("fs");const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const xs=a.filter(x=>x.annotations?.["workers/tag"]===process.argv[2]);if(xs.length!==1||!xs[0].metadata?.has_preview)throw Error("Cannot find a unique preview-enabled staged version by tag");fs.appendFileSync(process.env.GITHUB_ENV,"RAW_STAGED_VERSION="+xs[0].id+"\n");console.log("Uploaded but NOT deployed: "+xs[0].id.slice(0,8))' "$RUNNER_TEMP/versions-after-upload.json" "$tag"
+          npx wrangler versions upload -c .wrangler-stage.jsonc --tag "$tag" --message "Undeployed raw candidate $GITHUB_SHA" 2>&1 | tee "$RUNNER_TEMP/raw-worker-upload.log"
+          # Use the immutable ID returned by this upload, not a potentially stale or duplicate tag listing.
+          node -e 'const fs=require("fs");const s=fs.readFileSync(process.argv[1],"utf8").replace(/\x1b\[[0-9;]*m/g,"");const ids=[...s.matchAll(/^Worker Version ID:\s*([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\s*$/gm)];if(ids.length!==1)throw Error("Upload did not return exactly one version ID");const id=ids[0][1];if(id===process.env.PREVIOUS_VERSION||!s.includes("https://"+id.slice(0,8)+"-apps-monitor-api.nirav2000-github.workers.dev"))throw Error("Upload did not return the expected isolated preview");fs.appendFileSync(process.env.GITHUB_ENV,"RAW_STAGED_VERSION="+id+"\n");console.log("Uploaded but NOT deployed: "+id.slice(0,8))' "$RUNNER_TEMP/raw-worker-upload.log"
       - name: Preserve active bindings by immutable version reference
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
