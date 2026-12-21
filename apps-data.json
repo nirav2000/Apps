@@ -384,5 +384,14 @@
     "repoUrl": "https://github.com/nirav2000/Biz",
     "appUrl": "https://nirav2000.github.io/NVR/",
     "updatedAt": "2026-11-09T15:55:00Z"
+  },
+  {
+    "name": "FrenchStoriesCourse",
+    "title": "French Stories · Course Library (Private)",
+    "blurb": "French reading and listening app. App Monitor approval required; learning content stays private.",
+    "repoUrl": "https://github.com/nirav2000/Biz",
+    "appUrl": "https://nirav2000.github.io/FrenchStoriesCourse/",
+    "image": "https://nirav2000.github.io/FrenchStories/course/icon.svg",
+    "updatedAt": "2026-12-21T10:51:00Z"
   }
 ]
