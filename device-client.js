@@ -1,5 +1,6 @@
 (()=>{
- const base='https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/device/';
+ const api='https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/';
+ const base=api+'device/';
  async function call(action,data,token){
   const r=await fetch(base+action,{method:data?'POST':'GET',headers:{...(data?{'Content-Type':'application/json'}:{}),...(token?{'X-App-Monitor-Session':token}:{})},body:data?JSON.stringify(data):undefined,cache:'no-store',credentials:'omit',redirect:'error'});
   if(!r.ok)throw Object.assign(Error(({401:'Approval expired or revoked.',413:'Request too large or incomplete.',502:'Cloud service rejected the request.',503:'Cloud service temporarily unavailable.',428:'Your App Monitor session is no longer authorised to approve requests. Sign in again.',429:'Too many requests. Wait a minute.',410:'Code expired or unavailable.',403:'Access denied.',409:'This request has already been handled.'})[r.status]||'Could not verify access. Try again.'),{status:r.status});
@@ -52,7 +53,14 @@
    btn.onclick=async()=>{btn.disabled=true;try{const r=await request(await target());await done(r)}catch(e){error(e)}finally{btn.disabled=false}};
    return btn
   }
-  return {check,request,token,clear,button,progress:data=>call('progress',data,token())}
+  async function requireApproval(){try{const s=await check();if(s)return s}catch(e){if(![401,403].includes(e.status))throw e}return request()}
+  async function readResource(file){
+   if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\.(?:json|pdf|txt|csv|png|jpg|jpeg|webp|zip)$/.test(file)||!/^[a-z][a-z0-9-]{2,63}$/.test(scope))throw Error('Invalid app resource');
+   const s=await requireApproval();
+   const r=await fetch(api+'private-apps/'+scope+'/'+file,{headers:{'X-App-Monitor-Session':s.token},cache:'no-store',credentials:'omit',redirect:'error'});
+   if(!r.ok){if(r.status===401)forget(scope,s.token);throw Object.assign(Error('Private resource unavailable ('+r.status+').'),{status:r.status})}return r
+  }
+  return {check,request,requireApproval,readResource,token,clear,button,progress:data=>call('progress',data,token())}
  }
  window.AppDevice={client,call,stored,forget}
 })();

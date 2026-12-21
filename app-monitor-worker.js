@@ -1,4 +1,5 @@
-import { device,grant } from './device-approval.mjs';
+import { device,grant,scopes } from './device-approval.mjs';
+import { registryRoute,registeredResource } from './app-registry.mjs';
 import { ownerDataRoute } from './app-monitor-owner-routes.js';
 import { handleRepositoryPrivacyRoute } from './app-monitor-repository-privacy.js';
 import { handleBizAppsCatalog } from './app-monitor-app-catalog.js';
@@ -13,12 +14,12 @@ import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthen
 import { observeAppMonitorSession, handleAppMonitorNotificationRoute, notifyInClassStart } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
 import { handleInClassObserve } from './inclass-observe.mjs';
-const WORKER_BUILD='2026.12.21.maths-coding-guides-v2';
+const WORKER_BUILD='2026.12.21.app-registry-v1';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({
   'Access-Control-Allow-Origin': origin===allowed?origin:allowed,
-  'Access-Control-Allow-Methods':'PUT,POST,GET,OPTIONS',
+  'Access-Control-Allow-Methods':'PUT,POST,PATCH,GET,OPTIONS',
   'Access-Control-Allow-Headers':'Authorization,Content-Type,X-App-Monitor-Key,X-App-Monitor-Session,X-App-Monitor-Bootstrap,X-Apps-Notification-Key',
   'Access-Control-Max-Age':'86400'
 });
@@ -157,6 +158,8 @@ async function appMonitorRoute(request,env,headers,url){
   if(!allowedOrigin(request,env))return new Response('Forbidden origin',{status:403,headers});
   headers={...headers,'Cache-Control':'no-store'};
   if(url.pathname.startsWith('/app-monitor/device/'))return device(request,env,headers,{admin:appMonitorSession,context:adminClientContext,google:ownerGoogleToken});
+  if(url.pathname==='/app-monitor/apps'||url.pathname.startsWith('/app-monitor/apps/'))return registryRoute(request,env,headers,appMonitorSession,scopes);
+  if(url.pathname.startsWith('/app-monitor/private-apps/'))return registeredResource(request,env,headers,await grant(request,env));
   const delegated=(request.headers.get('X-App-Monitor-Session')||'').startsWith('dg_');
   let access=null;
   if(delegated){

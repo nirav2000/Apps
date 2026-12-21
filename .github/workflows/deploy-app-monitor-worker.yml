@@ -9,6 +9,10 @@ on:
       - "french-stories-private.js"
       - "tests/french-stories-private.test.mjs"
       - "device-approval.mjs"
+      - "app-registry.mjs"
+      - "app-registry.test.mjs"
+      - "device-client.js"
+      - "device-client.test.mjs"
       - "device-approval.test.mjs"
       - ".github/workflows/deploy-app-monitor-worker.yml"
       - "inclass-observe.mjs"
@@ -68,7 +72,7 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Verify scoped approval lifetime and permissions
-        run: node --test device-approval.test.mjs device-client.test.mjs
+        run: node --test device-approval.test.mjs device-client.test.mjs app-registry.test.mjs
       - name: Verify passkey-to-Firebase owner bridge
         run: |
           node --check french-teaching/v1/firebase-passkey-bridge.js
@@ -166,6 +170,9 @@ jobs:
           test "$healthy" = 'yes'
           node tests/app-monitor-auth-live.mjs
           test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/inclass-observe/devices")" = 401
+          for path in apps private-apps/maths-coding-guides/guides.json; do
+            test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "$APP_MONITOR_API_BASE/app-monitor/$path")" = 401
+          done
           test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "${APP_MONITOR_API_BASE:-https://apps-monitor-api.nirav2000-github.workers.dev}/app-monitor/french-stories/update")" = 401
           test "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Origin: https://nirav2000.github.io' "${APP_MONITOR_API_BASE:-https://apps-monitor-api.nirav2000-github.workers.dev}/app-monitor/maths-coding-guides")" = 401
           for path in curriculum videos files files/Tang-Math-Grade-K.zip; do
