@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07",
+  "generatedAt": "2026-12-21",
   "legend": {
     "installed": "Verified installed/used",
     "local": "Feature exists locally/legacy, not confirmed on shared module",
@@ -29,7 +29,8 @@
     "CBDFB",
     "Unlocking Latin",
     "RateCalc",
-    "French Stories"
+    "French Stories",
+    "Maths through Programming"
   ],
   "libraries": [
     {
@@ -437,7 +438,8 @@
         "OFS Pupil Viewer": "compatible",
         "CBDFB": "compatible",
         "Unlocking Latin": "compatible",
-        "RateCalc": "compatible"
+        "RateCalc": "compatible",
+        "Maths through Programming": "unknown"
       },
       "userActivation": {
         "App Monitor": "browser",

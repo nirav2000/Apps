@@ -13,7 +13,8 @@ const outputs={
   'tang-math':'tang-math.webmanifest',
   'ofs-pupil-viewer':'ofs-pupil-viewer.webmanifest',
   'cbdfb':'cbdfb.webmanifest',
-  'unlocking-latin':'unlocking-latin.webmanifest'
+  'unlocking-latin':'unlocking-latin.webmanifest',
+  'maths-coding-guides':'maths-coding-guides.webmanifest'
 };
 function manifest(app){
   return {
