@@ -13,7 +13,7 @@ import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthen
 import { observeAppMonitorSession, handleAppMonitorNotificationRoute, notifyInClassStart } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
 import { handleInClassObserve } from './inclass-observe.mjs';
-const WORKER_BUILD='2026.12.21.maths-coding-guides-v1';
+const WORKER_BUILD='2026.12.21.maths-coding-guides-v2';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({
@@ -166,6 +166,7 @@ async function appMonitorRoute(request,env,headers,url){
     if(scope==='nvr'&&path.startsWith('/app-monitor/nvr/')&&request.method==='PUT')return handleNvrDataRoute(request,env,headers,url);
     if(scope==='tang'&&path.startsWith('/app-monitor/tang/')&&['POST','PUT'].includes(request.method))return handleTangPrivateRoute(request,env,headers,url,{ok:true,record:{method:'device',scope}},fetch,ownerGoogleToken);
     if(request.method==='GET'){
+      if(scope==='maths-coding-guides'&&path==='/app-monitor/maths-coding-guides')return mathsCodingGuides(request,env,headers,{ok:true,record:{method:'device',scope}});
       if(scope==='biz-catalog'&&path==='/app-monitor/apps-catalog')return handleBizAppsCatalog(request,env,headers);
       if(scope==='nvr'&&path.startsWith('/app-monitor/nvr/'))return handleNvrDataRoute(request,env,headers,url);
       if(scope==='tang'&&path.startsWith('/app-monitor/tang/'))return handleTangPrivateRoute(request,env,headers,url,{ok:true,record:{method:'device',scope}},fetch,ownerGoogleToken);
