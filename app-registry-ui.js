@@ -4,9 +4,9 @@
  const api='https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/apps';
  const el=(tag,text)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x};
  const status=el('p');status.setAttribute('role','status');
- const form=el('form'),list=el('div'),fields={};let generation=0,editing=null;
+ const form=el('form'),list=el('div'),fields={};form.className='registry-form';list.className='registry-list';let generation=0,editing=null;
  function field(label,name,type,options){
-  const wrapper=el('label',label+' ');wrapper.style.cssText='display:block;margin:9px 0';
+  const wrapper=el('label',label+' ');wrapper.className='registry-field';
   const input=el(type==='select'?'select':'input');if(type==='select'){for(const [value,text] of options){const opt=el('option',text);opt.value=value;input.append(opt)}}else input.type=type;
   input.name=name;input.required=name!=='resources';input.style.cssText='max-width:100%;width:100%;box-sizing:border-box';wrapper.append(input);form.append(wrapper);fields[name]=input;return input;
  }
@@ -30,11 +30,11 @@
   if(seq!==generation||!panel.open)return;
   list.replaceChildren();
   for(const a of apps){
-   const row=el('div');row.className='auth-detail';row.style.cssText='padding:10px;border:1px solid var(--line,#586171);border-radius:10px;margin:8px 0';
+   const row=el('div');row.className='registry-card';
    const link=el('a',a.name);link.href=a.url;link.target='_blank';link.rel='noopener noreferrer';
-   row.append(link,el('p',a.appId+' · '+(a.enabled?'Enabled':'Disabled')+' · '+(a.approvalDuration==='until-revoked'?'Until revoked':'Session only')),el('p',a.source==='dedicated'?'Existing dedicated API · '+a.permission:a.source+' · '+(a.resources.join(', ')||'No private files')));
-   row.append(button('Edit',()=>edit(a)),button(a.enabled?'Disable device approval':'Enable device approval',async()=>{if(!confirm(a.enabled?'Disable this app and revoke all its approvals?':'Enable this app? Devices must request approval again.'))return;await call('/'+a.appId,'PATCH',{revision:a.revision,enabled:!a.enabled});await refresh()}),button('Revoke all devices',async()=>{if(!confirm('Revoke all device approvals for '+a.name+'?'))return;await call('/'+a.appId,'PATCH',{revision:a.revision});await refresh()}));
-   list.append(row)
+   const header=el('div');header.className='registry-header';const badge=el('span',a.enabled?'Enabled':'Disabled');badge.className=a.enabled?'registry-enabled':'registry-disabled';header.append(link,badge);row.append(header,el('p',a.appId+' · '+(a.approvalDuration==='until-revoked'?'Trusted access permitted':'Temporary access only')),el('p',a.source==='dedicated'?'Existing dedicated API · '+a.permission:a.source+' · '+(a.resources.join(', ')||'No private files')));
+   const actions=el('div');actions.className='registry-actions';actions.append(button('Edit',()=>edit(a)),button(a.enabled?'Disable device approval':'Enable device approval',async()=>{if(!confirm(a.enabled?'Disable this app and revoke all its approvals?':'Enable this app? Devices must request approval again.'))return;await call('/'+a.appId,'PATCH',{revision:a.revision,enabled:!a.enabled});await refresh()}),button('Revoke all devices',async()=>{if(!confirm('Revoke all device approvals for '+a.name+'?'))return;await call('/'+a.appId,'PATCH',{revision:a.revision});await refresh()}));
+   row.append(actions);list.append(row)
   }
 
  }
@@ -56,7 +56,7 @@
  }
  const registryLink=()=>location.hash==='#appRegistration'||location.hash.startsWith('#appRegistration?');
  function openRegistry(){if(registryLink()){panel.open=true;applyDraft()}}
- root.append(el('p','Register a private app once, then use the shared device client. App Monitor passkey required.'),status,list,el('h3','Register or edit app'),form);
+ root.className='registry-root';root.append(el('p','Register a private app once, then use the shared device client. App Monitor passkey required.'),status,list,el('h3','Register or edit app'),form);
  panel.addEventListener('toggle',()=>{if(panel.open)refresh().catch(e=>status.textContent=e.message);else generation++});
  window.addEventListener('app-monitor-privacy-auth',e=>{if(!e.detail.authenticated){generation++;panel.open=false;list.replaceChildren();status.textContent='';clear()}else openRegistry()});
  window.addEventListener('hashchange',()=>{if(authHeaders()['X-App-Monitor-Session'])openRegistry()});
