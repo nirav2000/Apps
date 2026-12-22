@@ -71,8 +71,9 @@ for(const method of ['recovery','passkey'])test(method+' session can approve mul
   const issued=await (await call('poll',{code,secret})).json();
   const session=await (await call('session',undefined,issued.token)).json();
   assert.equal(session.scope,scope);
-  assert.equal(issued.until,Date.parse(record.expiresAt));
-  assert.equal(session.expiresAt,record.expiresAt);
+  assert.ok(issued.until<=Date.now()+3600000);
+  assert.ok(issued.until>Date.now()+3500000);
+  assert.equal(session.expiresAt,new Date(issued.until).toISOString());
  }
 });
 test('expired or revoked administrator sessions still cannot approve new requests',async()=>{

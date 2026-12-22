@@ -20,10 +20,16 @@
  async function refresh(){
   list.replaceChildren();
   for(const x of await call('list',{})){
-   const row=document.createElement('p');row.textContent=[x.label,x.target,x.device,x.permanent?'Trusted until revoked':'Expires '+new Date(x.until).toLocaleString()].filter(Boolean).join(' · ')+' ';
-   row.append(button('Revoke',async()=>{await call('revoke',{id:x.id});await refresh()}));list.append(row)
+   const row=element('div','approval-request grant-card');
+   const title=element('div','approval-request__app', (x.sessionLabel||x.device||'Browser')+' · '+(x.permanent?'Trusted device':'Temporary session'));
+   row.append(title,element('div','approval-request__meta',[x.label,x.target,x.browser,x.os,'ID '+x.id.slice(-8)].filter(Boolean).join(' · ')));
+   if(x.permanent)row.append(element('div','grant-trusted','Authorised until revoked'));else{
+    const status=element('div','grant-temporary');status.dataset.until=x.until;row.append(status);
+    const bar=document.createElement('progress');bar.max=Math.max(1,x.until-(x.created||x.until-3600000));bar.dataset.until=x.until;row.append(bar);
+   }
+   const revoke=button('Revoke',async()=>{await call('revoke',{id:x.id});await refresh()});revoke.className='grant-revoke';row.append(revoke);list.append(row);
   }
-  if(!list.children.length)list.textContent='No active app approvals.'
+  if(!list.children.length)list.textContent='No active app approvals.';tick()
  }
  function element(tag,cls,text){
   const el=document.createElement(tag);el.className=cls;if(text!==undefined)el.textContent=text;return el
@@ -43,12 +49,16 @@
   row.append(header);
   const scope=[permission.join(' · '),x.target].filter(Boolean).join(' · ');
   if(scope)row.append(element('div','approval-request__scope',scope));
-  if(x.approvalDuration==='until-revoked')row.append(element('div','approval-request__scope','Trusted device · access continues until revoked (passkey confirmation required)'))
+  
   const words=element('div','approval-request__words');
   words.append(element('div','approval-request__hint','Match the words on your device'),element('strong','approval-request__phrase',x.phrase||x.code.toUpperCase().match(/.{5}/g).join(' ')));
   row.append(words);
  }
  function decisionButtons(row,x,manual=false){
+  const duration=document.createElement('select');duration.setAttribute('aria-label','Access duration');
+  for(const [v,label] of [['1h','Temporary access · 1 hour (default)'],['15m','Temporary access · 15 minutes'],['24h','Temporary access · up to 24 hours'],...(x.approvalDuration==='until-revoked'?[['trusted','Trusted device · until revoked']]:[])]){const o=document.createElement('option');o.value=v;o.textContent=label;duration.append(o)}
+  const name=document.createElement('input');name.placeholder='Device label, e.g. ChatGPT cloud browser';name.maxLength=80;name.setAttribute('aria-label','Device or session label');
+  row.append(element('div','approval-request__scope','Access duration'),duration,name);
   const actions=document.createElement('div');actions.className='approval-request__actions';
   for(const action of ['approve','deny']){
    const b=button(action==='approve'?'Confirm':'Deny',async()=>{
@@ -56,7 +66,7 @@
     if(manual&&normalized(input.value)!==manual)throw Error('Review the new words.');
     busy=true;for(const btn of actions.querySelectorAll('button'))btn.disabled=true;
     try{
-     await call(action,{code:x.code});
+     await call(action,{code:x.code,duration:duration.value,sessionLabel:name.value});
      input.value='';out.textContent=action==='approve'?'Approved. Return to your app.':'Denied.';
      row.remove();signature='';await refresh();
     }finally{busy=false;for(const btn of actions.querySelectorAll('button'))btn.disabled=false;await refreshPending()}
@@ -96,6 +106,8 @@
  }));
  panel.addEventListener('toggle',()=>{if(panel.open)refreshPending(true)});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPending(true)});
+ function tick(){for(const el of list.querySelectorAll('[data-until]')){const ms=Math.max(0,Number(el.dataset.until)-Date.now());if(el.tagName==='PROGRESS')el.value=ms;else el.textContent=ms?Math.ceil(ms/60000)+' minutes remaining':'Expired'}}
+ setInterval(tick,1000);
  setInterval(refreshPending,8000);
  list.before(button('Show active approvals',refresh));
  window.addEventListener('app-monitor-privacy-auth',e=>{
