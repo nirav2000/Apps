@@ -14,7 +14,7 @@ import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthen
 import { observeAppMonitorSession, handleAppMonitorNotificationRoute, notifyInClassStart } from './app-monitor-notifications.js';
 import { providerStatus, deliverNotification } from './notifications/v1/providers.js';
 import { handleInClassObserve } from './inclass-observe.mjs';
-const WORKER_BUILD='2026.12.21.app-registry-v2';
+const WORKER_BUILD='2026-12-22-device-duration-labels';
 const APP_MONITOR_RP_ID='nirav2000.github.io',APP_MONITOR_ORIGIN='https://nirav2000.github.io',APP_MONITOR_SECURITY='_app-monitor/v2/security/',APP_MONITOR_SESSION_MS=12*60*60*1000,APP_MONITOR_CHALLENGE_MS=5*60*1000,APP_MONITOR_BOOTSTRAP_MS=30*60*1000;
 // Dedicated App Monitor Cloudflare Worker. App Monitor data lives in its own R2 bucket.
 const cors=(origin,allowed)=>({

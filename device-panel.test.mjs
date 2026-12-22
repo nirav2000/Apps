@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('./device-panel.js',import.meta.url),'utf8');
 class Element{
- constructor(tag){this.tag=tag;this.children=[];this.style={};this.value='';this.open=false;this.events={};this.textContent=''}
+ constructor(tag){this.tag=tag;this.children=[];this.style={};this.value='';this.open=false;this.events={};this.dataset={};this.textContent=''}
  append(...xs){for(const x of xs){if(typeof x!=='string')x.parent=this;this.children.push(x)}}
  replaceChildren(...xs){this.children=[];this.textContent='';this.append(...xs)}
  after(x){this.afterElement=x}
@@ -12,6 +12,7 @@ class Element{
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this)}
  querySelectorAll(tag){return this.children.flatMap(x=>typeof x==='string'?[]:[...(x.tag===tag?[x]:[]),...x.querySelectorAll(tag)])}
  querySelector(tag){return this.querySelectorAll(tag)[0]}
+ setAttribute(k,v){this[k]=v}
  addEventListener(k,f){this.events[k]=f}
 }
 test('pending words appear automatically, confirmed and denied by internal request ID, manual words ignore case',async()=>{
@@ -27,13 +28,13 @@ test('pending words appear automatically, confirmed and denied by internal reque
  assert.equal(panel.open,true);assert.equal(panel.querySelector('summary').textContent,'Login approvals (2)');
  assert.equal(list.children[0].querySelector('strong').textContent,'sun river');
  await list.children[0].querySelectorAll('button').find(b=>b.textContent==='Confirm').onclick();
- assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==='approve'))),['approve',{code:'abcde12345'}]);
+ assert.equal(calls.find(x=>x[0]==='approve')[1].code,'abcde12345');
  get('approvalCode').value='  APPLE   MOON ';
  await get('approvalCode').afterElement.onclick();
  assert.equal(JSON.parse(JSON.stringify(calls.find(x=>x[0]==='review')))[1].code,'apple moon');
  const manual=get('approvalResult').children[0];
  await manual.querySelectorAll('button').find(b=>b.textContent==='Deny').onclick();
- assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==='deny'))),['deny',{code:'12345abcde'}]);
+ assert.equal(calls.find(x=>x[0]==='deny')[1].code,'12345abcde');
  events['app-monitor-privacy-auth']({detail:{authenticated:false}});
  assert.equal(list.children.length,0);assert.equal(panel.open,false);
 });

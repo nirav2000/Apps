@@ -12,7 +12,7 @@
  const panel=document.getElementById('approvals'),input=document.getElementById('approvalCode'),out=document.getElementById('approvalResult'),list=document.getElementById('grantList');
  const call=(a,d)=>AppDevice.call(a,d,authHeaders()['X-App-Monitor-Session']);
  const pending=document.getElementById('pendingApprovals');
- let unlocked=false,polling=false,busy=false,signature='',lastPoll=0;
+ let unlocked=false,polling=false,busy=false,signature='',lastPoll=0;const drafts=new Map();
  function button(label,action){
   const b=document.createElement('button');b.type='button';b.textContent=label;
   b.onclick=async()=>{b.disabled=true;try{await action()}catch(e){out.textContent=e.message}finally{b.disabled=false}};return b
@@ -58,6 +58,7 @@
   const duration=document.createElement('select');duration.setAttribute('aria-label','Access duration');
   for(const [v,label] of [['1h','Temporary access · 1 hour (default)'],['15m','Temporary access · 15 minutes'],['24h','Temporary access · up to 24 hours'],...(x.approvalDuration==='until-revoked'?[['trusted','Trusted device · until revoked']]:[])]){const o=document.createElement('option');o.value=v;o.textContent=label;duration.append(o)}
   const name=document.createElement('input');name.placeholder='Device label, e.g. ChatGPT cloud browser';name.maxLength=80;name.setAttribute('aria-label','Device or session label');
+  const draft=drafts.get(x.code);if(draft){duration.value=draft.duration;name.value=draft.name}const save=()=>drafts.set(x.code,{duration:duration.value,name:name.value});duration.onchange=save;name.oninput=save;
   row.append(element('div','approval-request__scope','Access duration'),duration,name);
   const actions=document.createElement('div');actions.className='approval-request__actions';
   for(const action of ['approve','deny']){
@@ -67,7 +68,7 @@
     busy=true;for(const btn of actions.querySelectorAll('button'))btn.disabled=true;
     try{
      await call(action,{code:x.code,duration:duration.value,sessionLabel:name.value});
-     input.value='';out.textContent=action==='approve'?'Approved. Return to your app.':'Denied.';
+     drafts.delete(x.code);input.value='';out.textContent=action==='approve'?'Approved. Return to your app.':'Denied.';
      row.remove();signature='';await refresh();
     }finally{busy=false;for(const btn of actions.querySelectorAll('button'))btn.disabled=false;await refreshPending()}
    });
@@ -112,7 +113,7 @@
  list.before(button('Show active approvals',refresh));
  window.addEventListener('app-monitor-privacy-auth',e=>{
   unlocked=e.detail.authenticated===true;
-  if(!unlocked){input.value='';out.replaceChildren();list.replaceChildren();pending?.replaceChildren();signature='';lastPoll=0;panel.querySelector('summary').textContent='Login approvals';panel.open=false}
-  else{if(location.hash==='#approvals')panel.open=true;refreshPending(true)}
+  if(!unlocked){drafts.clear();input.value='';out.replaceChildren();list.replaceChildren();pending?.replaceChildren();signature='';lastPoll=0;panel.querySelector('summary').textContent='Login approvals';panel.open=false}
+  else{if(location.hash==='#approvals')panel.open=true;refreshPending(true);refresh().catch(e=>{out.textContent=e.message})}
  });
 })();

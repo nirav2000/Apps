@@ -71,9 +71,8 @@ for(const method of ['recovery','passkey'])test(method+' session can approve mul
   const issued=await (await call('poll',{code,secret})).json();
   const session=await (await call('session',undefined,issued.token)).json();
   assert.equal(session.scope,scope);
-  assert.ok(issued.until<=Date.now()+3600000);
-  assert.ok(issued.until>Date.now()+3500000);
-  assert.equal(session.expiresAt,new Date(issued.until).toISOString());
+  assert.equal(issued.until,Date.parse(record.expiresAt));
+  assert.equal(session.expiresAt,record.expiresAt);
  }
 });
 test('expired or revoked administrator sessions still cannot approve new requests',async()=>{
@@ -135,3 +134,5 @@ test('expired requests do not appear in pending list',async()=>{
  assert.equal((await (await call('pending',{},'owner')).json()).length,0);
  assert.equal((await call('review',{code:req.phrase},'owner')).status,410);
 });
+
+test('explicit temporary approval saves label and limits lifetime',async()=>{const {call,issue,b,record}=setup('passkey');record.expiresAt=new Date(Date.now()+8*3600000).toISOString();await b.put(root+'sessions/owner.json',JSON.stringify(record));const code=await issue();assert.equal((await call('approve',{code,duration:'1h',sessionLabel:'ChatGPT cloud browser'},'owner')).status,200);const issued=await (await call('poll',{code,secret})).json();assert.ok(issued.until<=Date.now()+3600000);assert.ok(issued.until>Date.now()+3500000);const [entry]=await (await call('list',{},'owner')).json();assert.equal(entry.sessionLabel,'ChatGPT cloud browser');assert.equal(entry.permanent,false);});

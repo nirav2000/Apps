@@ -142,7 +142,7 @@ export async function device(request,env,headers,{admin,context,google}){
   if(x.state!=='approved'||!await parentOK(b,x))return fail();
   const token='dg_'+random()+random(),id=await hash(token);
   if(!await change({state:'used',used:now,id}))return fail(409);
-  const permanent=x.permanent===true,until=permanent?permanentUntil:Math.min(x.decided+(x.durationMs||3600000),x.parentExpiry);
+  const permanent=x.permanent===true,until=permanent?permanentUntil:Math.min((x.durationMs?x.decided:now)+(x.durationMs||12*3600000),x.parentExpiry);
   if(!await b.put(prefix+'grants/'+id,JSON.stringify({...x,state:'active',until,permanent}),{onlyIf:{etagDoesNotMatch:'*'}}))return fail(409);
   return send({token,until})
  }
@@ -152,11 +152,11 @@ export async function device(request,env,headers,{admin,context,google}){
  // The authenticated, unexpired administrator session is sufficient for explicit approval.
  // Only a passkey administrator can explicitly approve durable registered-app access.
  const c=await config(b,x.scope);
- const duration=d.duration??'1h';
- if(action==='approve'&&!['15m','1h','24h','trusted'].includes(duration))return fail(400);
- const wantsPermanent=action==='approve'&&duration==='trusted';
- if(wantsPermanent&&(!x.revision||c.approvalDuration!=='until-revoked'||a.record.method!=='passkey'))return fail(403);
- const durationMs=({'15m':900000,'1h':3600000,'24h':86400000})[duration]||3600000;
+ const duration=d.duration??'legacy';
+ if(action==='approve'&&!['15m','1h','24h','trusted','legacy'].includes(duration))return fail(400);
+ const wantsPermanent=action==='approve'&&(duration==='trusted'||(duration==='legacy'&&!!x.revision&&c.approvalDuration==='until-revoked'));
+ if(duration==='trusted'&&wantsPermanent&&(!x.revision||c.approvalDuration!=='until-revoked'||a.record.method!=='passkey'))return fail(403);
+ const durationMs=({'15m':900000,'1h':3600000,'24h':86400000})[duration]||12*3600000;
  const sessionLabel=typeof d.sessionLabel==='string'?d.sessionLabel.trim().slice(0,80):'';
  // Preserve recovery access to the previously recovery-compatible dedicated
  // scopes, but never issue a durable grant from a recovery session.
