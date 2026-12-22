@@ -90,16 +90,19 @@ export async function registeredResource(request,env,headers,access,fetcher=fetc
  if(access.scope!==m[1])return send({error:'Permission denied'},403);
  const app=await registeredApp(env.APP_MONITOR_DATA,m[1]);
  if(!app?.enabled||app.source==='dedicated'||access.revision!==app.revision||!app.resources.includes(m[2]))return send({error:'Permission denied'},403);
+ let stage='resource';
  try{
   const file=m[2];let body;
   if(app.source==='r2'){
+   stage='r2';
    const o=await env.APP_MONITOR_DATA.get('_private-apps/v1/'+app.appId+'/'+file);
    if(!o)return send({error:'Resource not found'},404);body=o.body;
   }else if(app.source==='github'){
-   const token=String(env.BIZ_CATALOG_GITHUB_TOKEN||env.REPOSITORY_PRIVACY_GITHUB_TOKEN||env.NOTES_GITHUB_ISSUES_TOKEN||'').trim();if(!token)return send({error:'Resource unavailable'},503);
+   stage='github';
+   const token=[env.BIZ_CATALOG_GITHUB_TOKEN,env.REPOSITORY_PRIVACY_GITHUB_TOKEN,env.NOTES_GITHUB_ISSUES_TOKEN].map(x=>String(x||'').trim()).find(Boolean);if(!token)return send({error:'Resource unavailable',code:'CREDENTIAL_MISSING',stage},503);
    const r=await fetcher('https://api.github.com/repos/nirav2000/Biz/contents/ideas/'+app.appId+'/private-data/'+file+'?ref=main',{redirect:'error',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github.raw+json','User-Agent':'apps-private-reader','X-GitHub-Api-Version':'2022-11-28'}});
-   if(!r.ok)return send({error:'Resource unavailable'},r.status===404?404:502);body=r.body;
-  }else return send({error:'Resource unavailable'},503);
+   if(!r.ok)return send({error:'Resource unavailable',code:({401:'GITHUB_UNAUTHORISED',403:'GITHUB_FORBIDDEN',404:'RESOURCE_NOT_FOUND',429:'GITHUB_RATE_LIMIT'})[r.status]||'GITHUB_UPSTREAM_ERROR',stage,message:'GitHub HTTP '+r.status},r.status===404?404:502);body=r.body;
+  }else return send({error:'Resource unavailable',code:'INVALID_RESOURCE_SOURCE'},503);
   return new Response(body,{headers:{...headers,'Content-Type':file.endsWith('.json')?'application/json':'application/octet-stream','Content-Disposition':'attachment; filename="'+file+'"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
- }catch{return send({error:'Resource unavailable'},503)}
+ }catch{return send({error:'Resource unavailable',code:stage==='r2'?'R2_READ_FAILED':stage==='github'?'UPSTREAM_FETCH_FAILED':'RESOURCE_READ_FAILED',stage},503)}
 }
