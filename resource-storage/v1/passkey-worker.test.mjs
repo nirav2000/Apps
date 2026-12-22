@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "./passkey-worker.mjs";
+import worker,{verifyPasskeySession} from "./passkey-worker.mjs";
 const root="https://example.test/resources/v1/";
 const token="x".repeat(64);
 const expiry=new Date(Date.now()+60000).toISOString();
@@ -58,3 +58,15 @@ test("video usage handles missing queue, CORS, and invalid method",async()=>{
  const d=await (await worker.fetch(new Request(statsURL,{headers:{Origin:origin,Authorization:"Bearer "+token}}),e)).json();
  assert.equal(d.videoBytes,0);assert.equal(d.queue.present,false);
 });
+
+test("Skool cloud scope matches French Stories reader and sync, not generic resource publishers",async()=>{
+ const req=new Request(root+"rd-frenchstories-skool-live/latest",{headers:{Authorization:"Bearer dg_"+"x".repeat(64)}})
+ const service=scope=>({fetch:async()=>Response.json({ok:true,method:"device",scope,target:"rd-frenchstories-skool-live",expiresAt:expiry})})
+ for(const name of ["rd-frenchstories-skool-live","rd-frenchstories-skool-media"]){
+  await verifyPasskeySession(req,service("frenchstories-reader"),name)
+  await verifyPasskeySession(req,service("frenchstories-sync"),name,true)
+  await assert.rejects(verifyPasskeySession(req,service("frenchstories-reader"),name,true))
+  await assert.rejects(verifyPasskeySession(req,service("resource-publish"),name,true))
+  await assert.rejects(verifyPasskeySession(req,service("activity-dashboard"),name))
+ }
+})

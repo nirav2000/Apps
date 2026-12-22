@@ -5,7 +5,7 @@ import { handleResourcePublish, isDownloaderCollection } from "./publish-handler
 const SESSION_URL="https://apps-monitor-api.nirav2000-github.workers.dev/app-monitor/auth/session";
 const ORIGIN="https://nirav2000.github.io";
 const ID=/^[a-z0-9][a-z0-9_-]{0,63}$/;
-const BUILD="resources-passkey-v1-20261207";
+const BUILD="resources-passkey-v1-20261222-skool";
 export async function verifyPasskeySession(request,service,collection="",write=false){
   const session=/^Bearer ([A-Za-z0-9._-]{32,160})$/.exec(request.headers.get("Authorization")||"")?.[1];
   if(!session||!service?.fetch)throw Error("Authentication required");
@@ -16,7 +16,7 @@ export async function verifyPasskeySession(request,service,collection="",write=f
   if(!response.ok)throw Error("Session not verified");
   const data=await response.json();
   if(delegated){
-    const french=["rd-frenchstories-live","rd-frenchstories-media"].includes(collection);
+    const french=["rd-frenchstories-live","rd-frenchstories-media","rd-frenchstories-skool-live","rd-frenchstories-skool-media"].includes(collection);
     const allowed=(!write&&data.scope==='bubble'&&['bubble-lab','bubble-lab-history'].includes(collection))||
       (!write&&data.scope==='tang'&&/^(rd-)?tang-/.test(collection))||
       (french&&(data.scope==="frenchstories-sync"||(!write&&data.scope==="frenchstories-reader")))||
