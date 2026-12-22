@@ -34,7 +34,7 @@ test('durable two-word approval survives parent expiry, stays scoped and is indi
  f.m.delete(root+'sessions/owner.json');
  const s=await (await f.dev('session',undefined,token)).json();assert.equal(s.scope,f.app.appId);assert.equal(s.permanent,true);
  let hits=0;
- const fetcher=async(u,o)=>{hits++;assert.equal(u,'https://api.github.com/repos/nirav2000/Biz/contents/ideas/example-private/private-data/data.json?ref=main');assert.equal(o.redirect,'error');return Response.json({example:true})};
+ const fetcher=async(u,o)=>{hits++;assert.equal(u,'https://api.github.com/repos/nirav2000/Biz/contents/ideas/example-private/private-data/data.json?ref=main');assert.equal(o.redirect,'manual');return Response.json({example:true})};
  const access=await grant(f.req('private-apps/example-private/data.json','GET',undefined,token),f.env);
  const get=(p,a=access)=>registeredResource(f.req(p),f.env,{},a,fetcher);
  assert.equal((await get('private-apps/other-private/data.json')).status,403);
@@ -113,4 +113,11 @@ test('recovery-only administrator can still grant temporary dedicated access, ne
  const f=fixture();f.record.method='recovery';f.record.recoveryVersion='1';await f.b.put(root+'sessions/owner.json',JSON.stringify(f.record));await f.b.put(root+'recovery.json',JSON.stringify({updatedAt:'1'}));
  const {token,until}=await f.approve('frenchstories-reader');assert.equal(until,Date.parse(f.record.expiresAt));
  const s=await (await f.dev('session',undefined,token)).json();assert.equal(s.permanent,false)
+});
+
+test('GitHub redirects are rejected without forwarding credentials',async()=>{
+ const f=fixture();await f.register();const {token}=await f.approve(f.app.appId);
+ const req=f.req('private-apps/example-private/data.json','GET',undefined,token),access=await grant(req,f.env);let hits=0;
+ const r=await registeredResource(req,f.env,{},access,async(u,o)=>{hits++;assert.equal(o.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://other.invalid/'}})});
+ assert.equal(r.status,502);assert.equal((await r.json()).code,'GITHUB_REDIRECT');assert.equal(hits,1);
 });
