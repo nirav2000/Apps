@@ -1,3 +1,4 @@
+import {weddingReplies} from './wedding-replies.mjs';
 import { device,grant } from './device-approval.mjs';
 import { registryRoute,registeredResource } from './app-registry.mjs';
 import { ownerDataRoute } from './app-monitor-owner-routes.js';
@@ -159,6 +160,7 @@ async function appMonitorRoute(request,env,headers,url){
   headers={...headers,'Cache-Control':'no-store'};
   if(url.pathname.startsWith('/app-monitor/device/'))return device(request,env,headers,{admin:appMonitorSession,context:adminClientContext,google:ownerGoogleToken});
   if(url.pathname==='/app-monitor/apps'||url.pathname.startsWith('/app-monitor/apps/'))return registryRoute(request,env,headers,appMonitorSession);
+  if(url.pathname==='/app-monitor/wedding-rsvp/replies')return weddingReplies(request,env,headers,ownerGoogleToken);
   if(url.pathname.startsWith('/app-monitor/private-apps/'))return registeredResource(request,env,headers,await grant(request,env));
   const delegated=(request.headers.get('X-App-Monitor-Session')||'').startsWith('dg_');
   let access=null;

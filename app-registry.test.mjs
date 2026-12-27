@@ -121,3 +121,30 @@ test('GitHub redirects are rejected without forwarding credentials',async()=>{
  const r=await registeredResource(req,f.env,{},access,async(u,o)=>{hits++;assert.equal(o.redirect,'manual');return new Response(null,{status:302,headers:{Location:'https://other.invalid/'}})});
  assert.equal(r.status,502);assert.equal((await r.json()).code,'GITHUB_REDIRECT');assert.equal(hits,1);
 });
+
+import {weddingReplies} from './wedding-replies.mjs';
+test('RSVP owner-approved devices read only projected replies, no Firebase user account',async()=>{
+ const f=fixture(),id='wedding-rsvp',path='wedding-rsvp/replies';
+ const app=await f.register({...f.app,appId:id,url:origin+'/WeddingRSVP/',resources:['event.json']});
+ const {token}=await f.approve(id);
+ await f.register();const wrong=await f.approve(f.app.appId);
+ let calls=0;
+ const fetcher=async(url,opts)=>{
+  calls++;const u=new URL(url);
+  assert.equal(u.origin+u.pathname,'https://firestore.googleapis.com/v1/projects/kk-syllabus/databases/(default)/documents/weddingReplies');
+  assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer server-only');
+  if(!u.searchParams.has('pageToken'))return Response.json({nextPageToken:'page2'});
+  return Response.json({documents:[{name:'private',fields:{names:{stringValue:'Guest'},attending:{booleanValue:true},count:{integerValue:'2'},dietary:{stringValue:'Note'},stay:{booleanValue:false},received:{timestampValue:'2026-12-24T11:00:00Z'},extra:{stringValue:'private'}}}]});
+ };
+ const get=(t,p=path,m='GET',o=origin,fn=fetcher)=>weddingReplies(f.req(p,m,undefined,t,o),f.env,{},async()=>'server-only',fn);
+ assert.equal((await get('')).status,401);assert.equal((await get(wrong.token)).status,403);
+ assert.equal((await get(token,path+'?collection=other')).status,400);
+ assert.equal((await get(token,path,'DELETE')).status,400);
+ assert.equal((await get(token,path,'GET','https://other.invalid')).status,403);
+ assert.equal(calls,0);
+ const r=await get(token);assert.equal(r.status,200);assert.equal(calls,2);assert.match(r.headers.get('Cache-Control'),/no-store/);
+ assert.deepEqual(await r.json(),{rows:[{names:'Guest',attending:true,count:2,stay:false,dietary:'Note',received:'2026-12-24T11:00:00Z'}]});
+ assert.equal((await get(token,path,'GET',origin,async()=>new Response('private',{status:403}))).status,502);
+ assert.equal((await f.api('apps/'+id,'PATCH',{revision:app.revision,enabled:false})).status,200);
+ assert.equal((await get(token)).status,401);assert.equal(calls,2);
+});
