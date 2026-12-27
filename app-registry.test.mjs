@@ -132,7 +132,7 @@ test('RSVP owner-approved devices read only projected replies, no Firebase user 
  const fetcher=async(url,opts)=>{
   calls++;const u=new URL(url);
   assert.equal(u.origin+u.pathname,'https://firestore.googleapis.com/v1/projects/kk-syllabus/databases/(default)/documents/weddingReplies');
-  assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer server-only');
+  assert.equal(opts.method,'GET');assert.equal(opts.redirect,'manual');assert.equal(opts.headers.Authorization,'Bearer server-only');
   if(!u.searchParams.has('pageToken'))return Response.json({nextPageToken:'page2'});
   return Response.json({documents:[{name:'private',fields:{names:{stringValue:'Guest'},attending:{booleanValue:true},count:{integerValue:'2'},dietary:{stringValue:'Note'},stay:{booleanValue:false},received:{timestampValue:'2026-12-24T11:00:00Z'},extra:{stringValue:'private'}}}]});
  };
@@ -144,7 +144,10 @@ test('RSVP owner-approved devices read only projected replies, no Firebase user 
  assert.equal(calls,0);
  const r=await get(token);assert.equal(r.status,200);assert.equal(calls,2);assert.match(r.headers.get('Cache-Control'),/no-store/);
  assert.deepEqual(await r.json(),{rows:[{names:'Guest',attending:true,count:2,stay:false,dietary:'Note',received:'2026-12-24T11:00:00Z'}]});
- assert.equal((await get(token,path,'GET',origin,async()=>new Response('private',{status:403}))).status,502);
+ const denied=await get(token,path,'GET',origin,async()=>new Response('private',{status:403}));
+ assert.equal(denied.status,502);assert.deepEqual(await denied.json(),{error:'Replies unavailable',stage:'firestore-403'});
+ const redirect=await get(token,path,'GET',origin,async()=>Response.redirect('https://other.invalid/',302));
+ assert.equal(redirect.status,502);assert.equal((await redirect.json()).stage,'firestore-302');
  assert.equal((await f.api('apps/'+id,'PATCH',{revision:app.revision,enabled:false})).status,200);
  assert.equal((await get(token)).status,401);assert.equal(calls,2);
 });
