@@ -147,8 +147,9 @@ def get_vimeo(item,folder,height):
     command=["yt-dlp","--ignore-config","--no-playlist","--no-overwrites","--continue",
               "--no-progress","--quiet","--no-warnings","--socket-timeout","30",
               "--retries","0","--fragment-retries","0","--max-filesize","8G",
-              "--format",f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]/b[height<={height}][ext=mp4]",
-              "--merge-output-format","mp4","--output",str(folder/"media.%(ext)s"),"--batch-file","-"]
+              "--format","bv*+ba/b",
+              "--format-sort",f"res:{height},ext:mp4:m4a",
+              "--merge-output-format","mp4","--remux-video","mp4","--output",str(folder/"media.%(ext)s"),"--batch-file","-"]
     # The input URL (including any private hash) never appears in logs or command-line arguments.
     result=subprocess.run(command,input=url+"\n",capture_output=True,text=True)
     if result.returncode:
@@ -161,7 +162,7 @@ def get_vimeo(item,folder,height):
         if "no module named" in lower or "ffmpeg not found" in lower or "ffprobe not found" in lower or "no such option" in lower or "unrecognized arguments" in lower:
             raise VimeoDownloadError("local yt-dlp dependency or option error: "+safe_error(detail),True)
         if "requested format is not available" in lower or "no video formats found" in lower:
-            raise VimeoDownloadError("no matching MP4 format: "+safe_error(detail))
+            raise VimeoDownloadError("no compatible video/audio format: "+safe_error(detail))
         raise VimeoDownloadError("video download failed: "+safe_error(detail))
 
     if not target.is_file() or not duration_matches(target,item):
@@ -266,7 +267,7 @@ def main():
     parser.add_argument("--download",action="store_true",help="Start approved local downloads (default is preview)")
     parser.add_argument("--authorized-vimeo",action="store_true",help="Confirm permission to retain the playlist's Vimeo recordings; local mode only")
     parser.add_argument("--existing-dir",type=Path,action="append",default=[],help="Additional local video directory to check recursively (repeatable)")
-    parser.add_argument("--max-height",type=int,choices=[360,480,720,1080],default=720,help="Maximum Vimeo video resolution (default 720p)")
+    parser.add_argument("--max-height",type=int,choices=[360,480,720,1080],default=720,help="Preferred Vimeo resolution ceiling (default 720p; smallest available if no lower format exists)")
     parser.add_argument("--r2",action="store_true",help="Explicit legacy cloud workflow only")
     args=parser.parse_args()
     if args.local_queue:

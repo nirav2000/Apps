@@ -88,6 +88,9 @@ class VimeoLocalTests(unittest.TestCase):
             argv=["archive","--local-queue",str(queue),"--directory",str(dest),"--authorized-vimeo","--limit","51"]
             def run(cmd,**kwargs):
                 self.assertEqual(cmd[0],"yt-dlp")
+                self.assertEqual(cmd[cmd.index("--format")+1],"bv*+ba/b")
+                self.assertEqual(cmd[cmd.index("--format-sort")+1],"res:720,ext:mp4:m4a")
+                self.assertEqual(cmd[cmd.index("--remux-video")+1],"mp4")
                 self.assertNotIn("secret"," ".join(cmd))
                 self.assertIn("?h=secret",kwargs["input"])
                 self.assertNotIn("--cookies",cmd)
