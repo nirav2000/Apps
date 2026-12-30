@@ -73,6 +73,13 @@ async function importGithub(request,env,h,spec=V311){
      return p.repository===MEDIA_REPO&&String(p.repository_id)==="1438232824"&&String(p.repository_owner_id)==="11192953"&&p.repository_visibility==="private"&&p.ref===MEDIA_REF&&p.workflow_ref===MEDIA_REPO+"/.github/workflows/tang-import-saved-images.yml@"+MEDIA_REF&&["push","workflow_dispatch"].includes(p.event_name)&&p.runner_environment==="github-hosted"&&["repo:"+MEDIA_REPO+":ref:"+MEDIA_REF,"repo:nirav2000@11192953/Biz@1438232824:ref:"+MEDIA_REF].includes(p.sub);
    }catch{return false}
  }
+ export async function verifyTranscriptImport(token,keyResolver=MEDIA_JWKS){
+   if(typeof token!=="string"||token.length>16000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))return false;
+   try{
+     const {payload:p}=await jwtVerify(token,keyResolver,{issuer:MEDIA_ISSUER,audience:MEDIA_ROOT+"/import/transcripts",algorithms:["RS256"],requiredClaims:["exp","iat","nbf","sub"],maxTokenAge:"10m",clockTolerance:5});
+     return p.repository===MEDIA_REPO&&String(p.repository_id)==="1438232824"&&String(p.repository_owner_id)==="11192953"&&p.repository_visibility==="private"&&p.ref===MEDIA_REF&&p.workflow_ref===MEDIA_REPO+"/.github/workflows/tang-import-transcripts.yml@"+MEDIA_REF&&["push","workflow_dispatch"].includes(p.event_name)&&p.runner_environment==="github-hosted"&&["repo:"+MEDIA_REPO+":ref:"+MEDIA_REF,"repo:nirav2000@11192953/Biz@1438232824:ref:"+MEDIA_REF].includes(p.sub);
+   }catch{return false}
+ }
  async function mediaFingerprint(bytes,spec){
    let algorithm=spec.algorithm;
    if(algorithm==="git-blob"){
@@ -117,8 +124,15 @@ export async function handle(request,env){
  if(path==="/import/github")return importGithub(request,env,h);
  if(path==="/import/v312")return importGithub(request,env,h,V312);
  if(Object.hasOwn(MEDIA_SOURCE,path))return importSavedImages(request,env,h,path);
- if(path!=="/generator"&&path!=="/generator-v312")return reply(404,"Not found",h);
- const spec=path==="/generator-v312"?V312:V311;
+ const transcript=/^\/(import\/)?transcripts\/([a-f0-9]{64})$/.exec(path);
+ const bundle=transcript&&{hash:transcript[2],object:"tang-transcripts/v1/"+transcript[2]+".gz",filename:"captions.json.gz",verify:verifyTranscriptImport};
+ if(transcript?.[1]){
+   const size=Number(request.headers.get("Content-Length"));
+   if(!Number.isSafeInteger(size)||size<1||size>24000000)return reply(400,"Invalid archive length",h);
+   return importGithub(request,env,h,{...bundle,size});
+ }
+ if(!bundle&&path!=="/generator"&&path!=="/generator-v312")return reply(404,"Not found",h);
+ const spec=bundle||(path==="/generator-v312"?V312:V311);
  if(request.method==="OPTIONS"){
   if(origin!==ORIGIN)return reply(403,"Origin denied",h);
   return new Response(null,{status:204,headers:{...h,"Access-Control-Allow-Methods":"GET, OPTIONS","Access-Control-Allow-Headers":"X-App-Monitor-Session, Content-Type","Access-Control-Max-Age":"600"}});
@@ -130,8 +144,8 @@ export async function handle(request,env){
   if(request.method==="GET"){
    const o=await env.RESOURCE_BUCKET.get(spec.object);
    if(!o)return reply(404,"Original snapshot not uploaded yet",h);
-   if(o.size!==spec.size||o.customMetadata?.sha256!==spec.hash||!o.body){await o.body?.cancel();return reply(503,"Archive integrity metadata mismatch",h)}
-   return new Response(o.body,{headers:{...h,"Content-Type":"application/octet-stream","Content-Length":String(spec.size),"Content-Disposition":"attachment; filename=\""+spec.filename+"\"","Content-Security-Policy":"default-src 'none'; sandbox"}});
+   if((!bundle&&o.size!==spec.size)||o.customMetadata?.sha256!==spec.hash||!o.body){await o.body?.cancel();return reply(503,"Archive integrity metadata mismatch",h)}
+   return new Response(o.body,{headers:{...h,"Content-Type":"application/octet-stream","Content-Length":String(o.size),"Content-Disposition":"attachment; filename=\""+spec.filename+"\"","Content-Security-Policy":"default-src 'none'; sandbox"}});
   }
  }catch{return reply(503,"Private storage unavailable",h)}
 }

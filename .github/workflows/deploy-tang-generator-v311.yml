@@ -50,3 +50,15 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: Count archived Tang videos without reading media or printing filenames
+        working-directory: resource-storage/v1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          python3 - <<'PY'
+          import runpy
+          r=runpy.run_path('migrate-tang-r2.py')
+          files=r['objects'](r['DST'],'tang-video-archive/v1/files/')
+          print('Archived Tang videos:',len(files),'bytes:',sum(int(f['size']) for f in files))
+          PY
