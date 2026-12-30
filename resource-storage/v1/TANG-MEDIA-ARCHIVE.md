@@ -5,3 +5,16 @@ Use the shared resource storage library, existing private bucket and credentials
 For future video archival, use only file downloads expressly authorized by the rights holder. The manually dispatched background GitHub Actions job reads a fixed private R2 object tang-video-archive/v1/approved-queue.json. Schema: {"schema":1,"enabled":true,"items":[{"id":"unique-stable-id","downloadAuthorized":true,"downloadUrl":"authorized-direct-mp4-url"}]}. Never commit the queue, URL tokens, or media to GitHub. The job does not turn Vimeo playback links into download links. It saves at most three verified files per run, checks SHA-256 on R2 readback, and skips completed IDs. Files are stored privately, not exposed by the resource viewer until playback support is added. Requests that encounter access denial, redirection or throttling stop. The provider must allow retained copies. Code pushes run synthetic tests only; downloading requires a manual workflow dispatch.
 
 Automatic downloading is disabled as of 8 December 2026. The workflow has no schedule and only an explicit manual dispatch can process the approved private queue. Pushes run synthetic tests only. The earlier run 48166403801 found no enabled approved queue and downloaded nothing. Keep the queue and archive software for future manual use. Do not re-enable automatically without the owner's explicit instruction. A playback URL is not a download approval. Video assets over 250 MiB and non-MP4 formats are reported for review; no format conversion or access-control bypass is attempted.
+
+## Download to a Mac only
+
+Save [archive-authorized-videos.py](https://raw.githubusercontent.com/nirav2000/Apps/main/resource-storage/v1/archive-authorized-videos.py) in Downloads. Local mode uses Python 3's standard library only. No credentials, R2 access or other repository files are required.
+
+Make a private ~/Downloads/tang-queue.json using the queue format above with direct MP4 download links approved for retention. Keep signed links off GitHub. Preview without contacting any provider:
+
+```sh
+cd ~/Downloads
+python3 archive-authorized-videos.py --local-queue tang-queue.json
+```
+
+Only when ready, add `--download` to that command. Default destination is ~/Movies/Tang Math. To choose an external disk use `--directory "/Volumes/MyDrive/Tang Math"`. Use an APFS or other hard-link capable filesystem. The default batch size is three. Set `--limit 25` for larger batches. Each file may be up to 8 GiB in local mode. Reruns verify local checksums, skip complete files and stop on a conflict. Interrupted individual transfers restart from the beginning. The separate GitHub workflow uses explicit --r2 mode and retains its existing limits.

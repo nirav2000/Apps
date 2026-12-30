@@ -35,12 +35,31 @@ class ArchiveTests(unittest.TestCase):
             opener.return_value.open.return_value=Response(b"not a file","text/html")
             with self.assertRaises(ValueError):media.get_file("https://cdn.tangmath.com/example.mp4",Path(t)/"test.mp4")
     def test_no_queue_means_no_requests(self):
-        with patch.object(media,"read_json",return_value=None),patch.object(media,"get_file") as fetch,patch("sys.argv",["archive"]):
+        with patch.object(media,"read_json",return_value=None),patch.object(media,"get_file") as fetch,patch("sys.argv",["archive","--r2"]):
             media.main();fetch.assert_not_called()
     def test_unapproved_and_complete_are_skipped(self):
         queue={"schema":1,"enabled":True,"items":[
             {"id":"unapproved","downloadAuthorized":False,"downloadUrl":"https://cdn.tangmath.com/test.mp4"},
             {"id":"complete","downloadAuthorized":True,"downloadUrl":"https://cdn.tangmath.com/test.mp4"}]}
-        with patch.object(media,"read_json",side_effect=[queue,{"state":"complete"}]),patch.object(media,"get_file") as fetch,patch("sys.argv",["archive"]):
+        with patch.object(media,"read_json",side_effect=[queue,{"state":"complete"}]),patch.object(media,"get_file") as fetch,patch("sys.argv",["archive","--r2"]):
             media.main();fetch.assert_not_called()
+    def test_local_only_preview_download_and_resume(self):
+        import json
+        with tempfile.TemporaryDirectory() as t,patch.object(media,"read_json",side_effect=AssertionError),patch.object(media,"write_json",side_effect=AssertionError),patch.object(media.time,"sleep"),patch.object(media.urllib.request,"build_opener") as op:
+            root=Path(t)
+            queue=root/"q.json"
+            dest=root/"movies"
+            queue.write_text(json.dumps({"schema":1,"enabled":True,"items":[{"id":"one","downloadAuthorized":True,"downloadUrl":"https://cdn.tangmath.com/one.mp4?secret=test"}]}))
+            argv=["archive","--local-queue",str(queue),"--directory",str(dest)]
+            with patch("sys.argv",argv):media.main()
+            op.assert_not_called()
+            self.assertFalse(dest.exists())
+            body=b"0000ftypmp42synthetic"
+            op.return_value.open.return_value=Response(body)
+            with patch("sys.argv",argv+["--download"]):
+                media.main()
+                media.main()
+            self.assertEqual(op.return_value.open.call_count,1)
+            self.assertEqual((dest/"one.mp4").read_bytes(),body)
+            self.assertNotIn("secret",(dest/"one.json").read_text())
 if __name__=="__main__":unittest.main()
