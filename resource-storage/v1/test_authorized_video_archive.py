@@ -91,13 +91,16 @@ class VimeoLocalTests(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index("--format")+1],"bv*+ba/b")
                 self.assertEqual(cmd[cmd.index("--format-sort")+1],"res:720,ext:mp4:m4a")
                 self.assertEqual(cmd[cmd.index("--remux-video")+1],"mp4")
+                self.assertEqual(cmd[cmd.index("--concurrent-fragments")+1],"4")
+                self.assertIn("--abort-on-unavailable-fragments",cmd)
+                self.assertIn("--progress-template",cmd)
                 self.assertNotIn("secret"," ".join(cmd))
                 self.assertIn("?h=secret",kwargs["input"])
                 self.assertNotIn("--cookies",cmd)
                 output=Path(cmd[cmd.index("--output")+1].replace("%(ext)s","mp4"))
                 output.write_bytes(b"test file")
                 return SimpleNamespace(returncode=0,stderr="",stdout="")
-            with patch.object(media.subprocess,"run",side_effect=run) as process,patch("sys.argv",argv):
+            with patch.object(media,"run_yt_dlp",side_effect=run) as process,patch("sys.argv",argv):
                 media.main();process.assert_not_called();self.assertFalse(dest.exists())
                 with patch("sys.argv",argv+["--download"]):
                     media.main();media.main()
@@ -106,11 +109,23 @@ class VimeoLocalTests(unittest.TestCase):
                 self.assertTrue((dest/"vimeo-1235.mp4").is_file())
     def test_missing_expat_stops_and_reports_local_dependency(self):
         from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as t,patch.object(media.subprocess,"run",return_value=SimpleNamespace(returncode=1,stderr="ERROR: No module named expat; use SimpleXMLTreeBuilder instead",stdout="")):
+        with tempfile.TemporaryDirectory() as t,patch.object(media,"run_yt_dlp",return_value=SimpleNamespace(returncode=1,stderr="ERROR: No module named expat; use SimpleXMLTreeBuilder instead",stdout="")):
             with self.assertRaises(media.VimeoDownloadError) as exc:
                 media.get_vimeo(self.item(),Path(t)/"partial",720)
             self.assertTrue(exc.exception.stop)
             self.assertIn("Expat",str(exc.exception))
+    def test_progress_and_process_output_are_safe(self):
+        import io,sys
+        from contextlib import redirect_stdout
+        self.assertEqual(media.progress_line("TANG_PROGRESS|1048576|2097152|1048576|3|4|8"), "1.0 MiB / 2.0 MiB (50.0%) | 1.00 MiB/s | ETA 0:03 | fragment 4/8")
+        self.assertIsNone(media.progress_line("ERROR: https://example.com/?secret=123"))
+        log=io.StringIO()
+        cmd=[sys.executable,"-c","import sys;sys.stdin.read();print('TANG_PROGRESS|1048576|2097152|1048576|3|4|8');print('https://example.com/?secret=123');print('TANG_POSTPROCESS|started')"]
+        with redirect_stdout(log):result=media.run_yt_dlp(cmd,input="private URL",prefix="[1/51]")
+        self.assertEqual(result.returncode,0)
+        self.assertIn("[1/51] 1.0 MiB",log.getvalue())
+        self.assertIn("Combining / remuxing",log.getvalue())
+        self.assertNotIn("secret",log.getvalue())
     def test_errors_never_print_private_player_urls(self):
         error=media.safe_error("ERROR: Request to https://player.vimeo.com/video/1?h=private failed")
         self.assertNotIn("private",error)
@@ -118,7 +133,7 @@ class VimeoLocalTests(unittest.TestCase):
     def test_access_denied_stops_and_does_not_publish(self):
         import json
         from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as t,patch.object(media.shutil,"which",return_value="/bin/tool"),patch.object(media.subprocess,"run",return_value=SimpleNamespace(returncode=1,stderr="HTTP Error 403: Forbidden",stdout="")) as process:
+        with tempfile.TemporaryDirectory() as t,patch.object(media.shutil,"which",return_value="/bin/tool"),patch.object(media,"run_yt_dlp",return_value=SimpleNamespace(returncode=1,stderr="HTTP Error 403: Forbidden",stdout="")) as process:
             root=Path(t);q=root/"q.json";dest=root/"movies"
             q.write_text(json.dumps({"schema":1,"enabled":False,"items":[self.item(),self.item("1235")]}))
             with patch("sys.argv",["archive","--local-queue",str(q),"--directory",str(dest),"--authorized-vimeo","--limit","51","--download"]):

@@ -5,8 +5,9 @@ local-only Vimeo mode can use the user's existing playlist player links for
 recordings they have permission to retain offline. No access-control bypass,
 cookies, proxies, or DRM workarounds; never log private URLs.
 """
-import argparse, hashlib, importlib.util, json, math, os, re, shutil, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, collections, hashlib, importlib.util, json, math, os, re, shutil, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
+SCRIPT_VERSION="2026.12.30.4"
 HERE=Path(__file__).resolve().parent
 r2=None
 BASE="tang-video-archive/v1/"
@@ -134,7 +135,68 @@ def safe_error(detail):
     line=re.sub(r"(?i)\b(?:token|signature|sig|h|key|auth|access_token|expires)=[^\s&]+","[parameter removed]",line)
     return line[:350]
 
-def get_vimeo(item,folder,height):
+def _number(value):
+    try:
+        n=float(value)
+        return n if math.isfinite(n) and n>=0 else None
+    except (ValueError,TypeError):return None
+
+def progress_line(line):
+    """Parse only our numeric progress template, never raw extractor output."""
+    if "TANG_PROGRESS|" not in line:return None
+    values=line.split("TANG_PROGRESS|",1)[1].strip().split("|")
+    if len(values)!=6:return None
+    downloaded,total,speed,eta,fragment,count=map(_number,values)
+    parts=[]
+    if downloaded is not None:
+        parts.append(f"{downloaded/1024**2:.1f} MiB"+(f" / {total/1024**2:.1f} MiB ({min(100,100*downloaded/total):.1f}%)" if total else ""))
+    if speed is not None:parts.append(f"{speed/1024**2:.2f} MiB/s")
+    if eta is not None:parts.append(f"ETA {int(eta)//60}:{int(eta)%60:02d}")
+    if fragment is not None and count:parts.append(f"fragment {int(fragment)}/{int(count)}")
+    return " | ".join(parts) if parts else "Working…"
+
+def run_yt_dlp(command,input,prefix=""):
+    """Stream safe progress and retain only a bounded diagnostic tail."""
+    tail=collections.deque(maxlen=40)
+    with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                          text=True,encoding="utf-8",errors="replace",bufsize=1) as proc:
+        try:
+            try:proc.stdin.write(input)
+            except BrokenPipeError:pass
+            finally:
+                try:proc.stdin.close()
+                except BrokenPipeError:pass
+            post=False
+            for line in proc.stdout:
+                progress=progress_line(line)
+                if progress is not None:
+                    print(prefix+" "+progress,flush=True)
+                elif "TANG_POSTPROCESS|" in line:
+                    if not post:
+                        print(prefix+" Combining / remuxing streams…",flush=True);post=True
+                elif "TANG_FORMAT|" in line:
+                    # Resolution and container are the only printed format metadata.
+                    fields=line.split("TANG_FORMAT|",1)[1].strip().split("|")
+                    if len(fields)==2 and re.fullmatch(r"(?:\d+x\d+|\d+p|NA|unknown)",fields[0]) and re.fullmatch(r"[a-zA-Z0-9]{1,12}",fields[1]):
+                        print(prefix+" Selected "+fields[0]+" ("+fields[1]+")",flush=True)
+                else:tail.append(line.rstrip()[:8000])
+            return subprocess.CompletedProcess(command,proc.wait(),stdout="",stderr="\n".join(tail))
+        except KeyboardInterrupt:
+            proc.terminate()
+            try:proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:proc.kill();proc.wait()
+            print("\nInterrupted. Partial files are retained for your next run.",flush=True)
+            raise
+
+def overall(counts,total,saved_bytes):
+    done=counts["existing"]+counts["downloaded"]
+    processed=sum(counts.values())
+    print(f"Overall: {done}/{total} ready locally ({100*done/max(1,total):.1f}%) | "
+          f"{processed}/{total} checked | {counts['downloaded']} new, {counts['existing']} existing, "
+          f"{counts['unavailable']} failed, {counts['needs_authorization']} need authorization | "
+          f"{saved_bytes/1024**3:.2f} GiB newly saved",flush=True)
+
+def get_vimeo(item,folder,height,fragments=4,prefix=""):
     url=vimeo_player(item)
     if not url:raise VimeoDownloadError("invalid Vimeo player reference",True)
     if folder.is_symlink():raise VimeoDownloadError("refusing symlink",True)
@@ -145,13 +207,17 @@ def get_vimeo(item,folder,height):
     if target.is_file() and duration_matches(target,item):return target
     if target.exists():raise VimeoDownloadError("existing partial MP4 needs review",True)
     command=["yt-dlp","--ignore-config","--no-playlist","--no-overwrites","--continue",
-              "--no-progress","--quiet","--no-warnings","--socket-timeout","30",
+              "--progress","--newline","--progress-delta","1","--quiet","--no-warnings","--color","never",
+              "--progress-template","download:TANG_PROGRESS|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s",
+              "--progress-template","postprocess:TANG_POSTPROCESS|%(progress.status)s",
+              "--print","before_dl:TANG_FORMAT|%(resolution)s|%(ext)s","--no-simulate",
+              "--concurrent-fragments",str(fragments),"--abort-on-unavailable-fragments","--socket-timeout","30",
               "--retries","0","--fragment-retries","0","--max-filesize","8G",
               "--format","bv*+ba/b",
               "--format-sort",f"res:{height},ext:mp4:m4a",
               "--merge-output-format","mp4","--remux-video","mp4","--output",str(folder/"media.%(ext)s"),"--batch-file","-"]
     # The input URL (including any private hash) never appears in logs or command-line arguments.
-    result=subprocess.run(command,input=url+"\n",capture_output=True,text=True)
+    result=run_yt_dlp(command,input=url+"\n",prefix=prefix)
     if result.returncode:
         detail=result.stderr+" "+result.stdout
         lower=detail.lower()
@@ -194,11 +260,14 @@ def local_only(args):
     if args.download:root.mkdir(mode=0o700,parents=True,exist_ok=True)
     if root.is_symlink():raise SystemExit("Refusing symlink destination.")
     candidates=local_inventory([root,*args.existing_dir]) if args.authorized_vimeo else []
-    print("Local destination:",root)
+    print(f"Tang playlist downloader {SCRIPT_VERSION} | {args.fragments} parallel fragments | preferred {args.max_height}p",flush=True)
+    print("Local destination:",root,flush=True)
     counts={"existing":0,"ready":0,"downloaded":0,"unavailable":0,"needs_authorization":0}
     attempted=0
-    for item in items:
+    saved_bytes=0
+    for position,item in enumerate(items,1):
         key=item["id"]
+        prefix=f"[{position}/{len(items)}] {key}"
         url=item.get("downloadUrl")
         target=root/(key+".mp4")
         index=root/(key+".json")
@@ -207,21 +276,22 @@ def local_only(args):
             try:verified=target.is_file() and index.is_file() and json.loads(index.read_text()).get("sha256")==sha_file(target)
             except (OSError,ValueError,AttributeError):verified=False
             if verified:
-                print(key,"verified, skipping");counts["existing"]+=1;continue
+                print(prefix,"verified, skipping");counts["existing"]+=1;overall(counts,len(items),saved_bytes);continue
             raise SystemExit(key+": existing file conflict, nothing overwritten")
         if args.authorized_vimeo:
             existing=find_existing(item,candidates)
             if existing:
-                print(key,"existing matching full recording, skipping",existing.name);counts["existing"]+=1;continue
+                print(prefix,"existing matching full recording, skipping",existing.name);counts["existing"]+=1;overall(counts,len(items),saved_bytes);continue
         if target.exists() or index.exists():raise SystemExit(key+": existing file conflict, nothing overwritten")
         direct=item.get("downloadAuthorized") is True and allowed_url(url)
         player=args.authorized_vimeo and vimeo_player(item)
         if not direct and not player:
-            print(key,"skipped: needs authorised direct MP4 or valid player link");counts["needs_authorization"]+=1;continue
+            print(prefix,"skipped: needs authorised direct MP4 or valid player link");counts["needs_authorization"]+=1;overall(counts,len(items),saved_bytes);continue
         if attempted>=args.limit:continue
         attempted+=1
         if not args.download:
-            print(key,"ready ("+("direct MP4" if direct else "Vimeo")+")");counts["ready"]+=1;continue
+            print(prefix,"ready ("+("direct MP4" if direct else "Vimeo")+")");counts["ready"]+=1;continue
+        print(prefix,"Connecting…",flush=True)
         try:
             with tempfile.TemporaryDirectory(dir=root,prefix=".tang-") as tmp:
                 tmp=Path(tmp)
@@ -231,7 +301,7 @@ def local_only(args):
                 else:
                     partials=root/".tang-partials"
                     if partials.is_symlink():raise VimeoDownloadError("refusing symlink partial directory",True)
-                    part=get_vimeo(item,partials/key,args.max_height)
+                    part=get_vimeo(item,partials/key,args.max_height,args.fragments,prefix)
                     size=part.stat().st_size
                     if size>8*1024**3:raise VimeoDownloadError("local video exceeds size limit",True)
                     digest=sha_file(part)
@@ -243,15 +313,19 @@ def local_only(args):
                     part.unlink()
                     try:part.parent.rmdir()
                     except OSError:pass
-                print(key,"saved",size,"bytes");counts["downloaded"]+=1
+                saved_bytes+=size
+                print(prefix,"saved",size,"bytes");counts["downloaded"]+=1
+                overall(counts,len(items),saved_bytes)
             time.sleep(1)
         except VimeoDownloadError as exc:
             counts["unavailable"]+=1
-            print(key,str(exc))
+            print(prefix,str(exc))
+            overall(counts,len(items),saved_bytes)
             if exc.stop:break
         except Exception as exc:
             counts["unavailable"]+=1
-            print(key,"stopped:",type(exc).__name__)
+            print(prefix,"stopped:",type(exc).__name__)
+            overall(counts,len(items),saved_bytes)
             break
     counts["not_processed"]=len(items)-sum(counts.values())
     print("Summary:",json.dumps(counts))
@@ -261,6 +335,8 @@ def local_only(args):
 def main():
     global r2
     parser=argparse.ArgumentParser()
+    parser.add_argument("--version",action="version",version=SCRIPT_VERSION)
+    parser.add_argument("--fragments",type=int,choices=range(1,9),default=4,help="Parallel HLS/DASH fragments (default 4, max 8)")
     parser.add_argument("--limit",type=int,default=3)
     parser.add_argument("--local-queue",type=Path,help="Local JSON queue, never contacts Cloudflare")
     parser.add_argument("--directory",type=Path,default=Path.home()/"Movies"/"Tang Math")
