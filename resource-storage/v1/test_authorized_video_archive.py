@@ -101,6 +101,17 @@ class VimeoLocalTests(unittest.TestCase):
                 self.assertEqual(process.call_count,2)
                 self.assertNotIn("secret",(dest/"vimeo-1234.json").read_text())
                 self.assertTrue((dest/"vimeo-1235.mp4").is_file())
+    def test_missing_expat_stops_and_reports_local_dependency(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as t,patch.object(media.subprocess,"run",return_value=SimpleNamespace(returncode=1,stderr="ERROR: No module named expat; use SimpleXMLTreeBuilder instead",stdout="")):
+            with self.assertRaises(media.VimeoDownloadError) as exc:
+                media.get_vimeo(self.item(),Path(t)/"partial",720)
+            self.assertTrue(exc.exception.stop)
+            self.assertIn("Expat",str(exc.exception))
+    def test_errors_never_print_private_player_urls(self):
+        error=media.safe_error("ERROR: Request to https://player.vimeo.com/video/1?h=private failed")
+        self.assertNotIn("private",error)
+        self.assertIn("URL removed",error)
     def test_access_denied_stops_and_does_not_publish(self):
         import json
         from types import SimpleNamespace

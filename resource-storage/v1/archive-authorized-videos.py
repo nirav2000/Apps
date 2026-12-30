@@ -126,6 +126,14 @@ class VimeoDownloadError(Exception):
         super().__init__(reason)
         self.stop=stop
 
+def safe_error(detail):
+    # Never print player URLs or signed query strings returned by the provider.
+    lines=[line.strip() for line in detail.splitlines() if "error:" in line.lower()]
+    line=lines[-1] if lines else "yt-dlp exited with an error; try a one-video format check"
+    line=re.sub(r"https?://\S+", "[URL removed]",line,flags=re.I)
+    line=re.sub(r"(?i)\b(?:token|signature|sig|h|key|auth|access_token|expires)=[^\s&]+","[parameter removed]",line)
+    return line[:350]
+
 def get_vimeo(item,folder,height):
     url=vimeo_player(item)
     if not url:raise VimeoDownloadError("invalid Vimeo player reference",True)
@@ -144,10 +152,18 @@ def get_vimeo(item,folder,height):
     # The input URL (including any private hash) never appears in logs or command-line arguments.
     result=subprocess.run(command,input=url+"\n",capture_output=True,text=True)
     if result.returncode:
-        detail=(result.stderr+" "+result.stdout).lower()
-        if any(t in detail for t in ("http error 429","too many requests","rate limit","http error 401","http error 403","sign in","log in","login required","password","private video","not authorized","not authorised","permission","forbidden","drm","geo-restricted","not available in your country","download disabled")):
+        detail=result.stderr+" "+result.stdout
+        lower=detail.lower()
+        if any(t in lower for t in ("http error 429","too many requests","rate limit","http error 401","http error 403","sign in","log in","login required","password","private video","not authorized","not authorised","permission","forbidden","drm","geo-restricted","not available in your country","download disabled")):
             raise VimeoDownloadError("access restriction or rate limit reported; no bypass attempted",True)
-        raise VimeoDownloadError("video unavailable or download failed; re-run to retry")
+        if "no module named expat" in lower or "no module named 'pyexpat'" in lower or "simplexmltreebuilder" in lower:
+            raise VimeoDownloadError("local yt-dlp Python XML parser (Expat) is missing or broken. Repair yt-dlp or use its official standalone macOS build before retrying.",True)
+        if "no module named" in lower or "ffmpeg not found" in lower or "ffprobe not found" in lower or "no such option" in lower or "unrecognized arguments" in lower:
+            raise VimeoDownloadError("local yt-dlp dependency or option error: "+safe_error(detail),True)
+        if "requested format is not available" in lower or "no video formats found" in lower:
+            raise VimeoDownloadError("no matching MP4 format: "+safe_error(detail))
+        raise VimeoDownloadError("video download failed: "+safe_error(detail))
+
     if not target.is_file() or not duration_matches(target,item):
         raise VimeoDownloadError("download did not produce a complete matching video",True)
     return target
