@@ -5,9 +5,9 @@ local-only Vimeo mode can use the user's existing playlist player links for
 recordings they have permission to retain offline. No access-control bypass,
 cookies, proxies, or DRM workarounds; never log private URLs.
 """
-import argparse, collections, datetime, hashlib, importlib.util, json, math, os, re, shutil, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import argparse, collections, concurrent.futures, datetime, hashlib, importlib.util, json, math, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
-SCRIPT_VERSION="2026.12.30.5"
+SCRIPT_VERSION="2026.12.30.6"
 HERE=Path(__file__).resolve().parent
 r2=None
 BASE="tang-video-archive/v1/"
@@ -155,11 +155,83 @@ def progress_line(line):
     if fragment is not None and count:parts.append(f"fragment {int(fragment)}/{int(count)}")
     return " | ".join(parts) if parts else "Working…"
 
-def run_yt_dlp(command,input,prefix="",progress_hook=None):
+class LiveConsole:
+    """One updating terminal row per worker. Non-TTY output remains readable."""
+    def __init__(self,stream=None):
+        self.out=stream or sys.stdout;self.tty=self.out.isatty()
+        self.lock=threading.RLock();self.rows={};self.summary="";self.drawn=0;self.last=0;self.last_log={}
+    def _clear(self):
+        if not self.tty:return
+        for _ in range(self.drawn):self.out.write("\x1b[1A\r\x1b[2K")
+        self.drawn=0
+    def _draw(self):
+        if not self.tty:return
+        width=max(20,shutil.get_terminal_size((100,24)).columns-1)
+        lines=[(key+" "+value)[:width] for key,value in sorted(self.rows.items(),key=lambda pair:int(pair[0][1:].split("/")[0]))]
+        if self.summary:lines.append(self.summary[:width])
+        for line in lines:self.out.write(line+"\n")
+        self.drawn=len(lines);self.out.flush();self.last=time.monotonic()
+    def update(self,key,value):
+        with self.lock:
+            self.rows[key]=value;now=time.monotonic()
+            if self.tty:
+                if now-self.last>=.25 or not self.drawn:self._clear();self._draw()
+            elif now-self.last_log.get(key,0)>=5:
+                print(key+" "+value,file=self.out,flush=True);self.last_log[key]=now
+    def log(self,*parts):
+        with self.lock:
+            self._clear();print(*parts,file=self.out,flush=True);self._draw()
+    def done(self,key,*parts):
+        with self.lock:
+            self._clear();self.rows.pop(key,None);self.last_log.pop(key,None)
+            print(key,*parts,file=self.out,flush=True);self._draw()
+    def total(self,value):
+        with self.lock:
+            self.summary=value
+            if self.tty:self._clear();self._draw()
+            else:print(value,file=self.out,flush=True)
+    def close(self):
+        with self.lock:self._clear();self.rows.clear();self.summary="";self.out.flush()
+
+class DownloadSession:
+    def __init__(self):
+        self.stop=threading.Event();self.lock=threading.Lock();self.processes=set()
+    def register(self,proc):
+        with self.lock:
+            self.processes.add(proc)
+            if self.stop.is_set() and proc.poll() is None:
+                try:proc.terminate()
+                except OSError:pass
+    def unregister(self,proc):
+        with self.lock:self.processes.discard(proc)
+    def cancel(self):
+        self.stop.set()
+        with self.lock:
+            for proc in list(self.processes):
+                try:
+                    if proc.poll() is None:proc.terminate()
+                except OSError:pass
+
+def discover_activity_repo(explicit=None):
+    """Locate an existing authorized checkout without requiring another app."""
+    candidates=[explicit.expanduser()] if explicit else [Path.cwd(),Path.home()/"Biz",Path.home()/"FrenchStories",Path.home()/"Projects"/"Biz"]
+    for root in candidates:
+        if not root.is_dir():continue
+        try:
+            result=subprocess.run(["git","-C",str(root),"remote","get-url","--push","origin"],capture_output=True,text=True,check=True,timeout=5)
+            if re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)nirav2000/Biz(?:\.git)?",result.stdout.strip()):
+                return root
+        except (OSError,subprocess.SubprocessError):pass
+    return None
+
+
+def run_yt_dlp(command,input,prefix="",progress_hook=None,console=None,session=None):
     """Stream safe progress and retain only a bounded diagnostic tail."""
     tail=collections.deque(maxlen=40)
+    emit=lambda text:console.update(prefix,text) if console else print(prefix+" "+text,flush=True)
     with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                           text=True,encoding="utf-8",errors="replace",bufsize=1) as proc:
+        if session:session.register(proc)
         try:
             try:proc.stdin.write(input)
             except BrokenPipeError:pass
@@ -175,16 +247,16 @@ def run_yt_dlp(command,input,prefix="",progress_hook=None):
                     if previous and previous[0] is not None and downloaded is not None and downloaded<previous[0]*.7 and previous[1] and previous[0]>=previous[1]*.95:
                         base+=previous[0];stream+=1
                     previous=(downloaded,total)
-                    print(prefix+f" Stream {stream} · "+progress,flush=True)
+                    emit(f"Stream {stream} · "+progress)
                     if progress_hook:progress_hook(stream,downloaded,total,speed,eta,base+(downloaded or 0))
                 elif "TANG_POSTPROCESS|" in line:
                     if not post:
-                        print(prefix+" Combining / remuxing streams…",flush=True);post=True
+                        emit("Combining / remuxing streams…");post=True
                 elif "TANG_FORMAT|" in line:
                     # Resolution and container are the only printed format metadata.
                     fields=line.split("TANG_FORMAT|",1)[1].strip().split("|")
                     if len(fields)==2 and re.fullmatch(r"(?:\d+x\d+|\d+p|NA|unknown)",fields[0]) and re.fullmatch(r"[a-zA-Z0-9]{1,12}",fields[1]):
-                        print(prefix+" Selected "+fields[0]+" ("+fields[1]+")",flush=True)
+                        emit("Selected "+fields[0]+" ("+fields[1]+")")
                 else:tail.append(line.rstrip()[:8000])
             return subprocess.CompletedProcess(command,proc.wait(),stdout="",stderr="\n".join(tail))
         except KeyboardInterrupt:
@@ -193,16 +265,20 @@ def run_yt_dlp(command,input,prefix="",progress_hook=None):
             except subprocess.TimeoutExpired:proc.kill();proc.wait()
             print("\nInterrupted. Partial files are retained for your next run.",flush=True)
             raise
+        finally:
+            if session:session.unregister(proc)
 
-def overall(counts,total,saved_bytes):
+def overall(counts,total,saved_bytes,console=None):
     done=counts["existing"]+counts["downloaded"]
     processed=sum(counts.values())
-    print(f"Overall: {done}/{total} ready locally ({100*done/max(1,total):.1f}%) | "
+    line=(f"Overall: {done}/{total} ready locally ({100*done/max(1,total):.1f}%) | "
           f"{processed}/{total} checked | {counts['downloaded']} new, {counts['existing']} existing, "
           f"{counts['unavailable']} failed, {counts['needs_authorization']} need authorization | "
-          f"{saved_bytes/1024**3:.2f} GiB newly saved",flush=True)
+          f"{saved_bytes/1024**3:.2f} GiB newly saved")
+    if console:console.total(line)
+    else:print(line,flush=True)
 
-def get_vimeo(item,folder,height,fragments=4,prefix="",progress_hook=None):
+def get_vimeo(item,folder,height,fragments=4,prefix="",progress_hook=None,console=None,session=None):
     url=vimeo_player(item)
     if not url:raise VimeoDownloadError("invalid Vimeo player reference",True)
     if folder.is_symlink():raise VimeoDownloadError("refusing symlink",True)
@@ -223,7 +299,7 @@ def get_vimeo(item,folder,height,fragments=4,prefix="",progress_hook=None):
               "--format-sort",f"res:{height},ext:mp4:m4a",
               "--merge-output-format","mp4","--remux-video","mp4","--output",str(folder/"media.%(ext)s"),"--batch-file","-"]
     # The input URL (including any private hash) never appears in logs or command-line arguments.
-    result=run_yt_dlp(command,input=url+"\n",prefix=prefix,progress_hook=progress_hook)
+    result=run_yt_dlp(command,input=url+"\n",prefix=prefix,progress_hook=progress_hook,console=console,session=session)
     if result.returncode:
         detail=result.stderr+" "+result.stdout
         lower=detail.lower()
@@ -250,15 +326,13 @@ class ActivityObserver:
         self.last_sample=None;self.started=time.monotonic();self.last_change=self.started
         self.initial=None;self.last_published=None;self.final_state=None
         if publisher is None:
-            origin=subprocess.run(["git","-C",str(repo),"remote","get-url","--push","origin"],
-                                  capture_output=True,text=True,check=True,timeout=10).stdout.strip()
-            if not re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)nirav2000/Biz(?:\.git)?",origin):
-                raise ValueError("Activity repository does not match the existing private dashboard")
+            if discover_activity_repo(repo) is None:raise ValueError("Existing private dashboard checkout not found")
             path=repo/"ideas"/"french-stories"/"skool"/"status.py"
             if not path.is_file():raise ValueError("Existing shared activity publisher is missing; update the private repository")
             spec=importlib.util.spec_from_file_location("shared_activity_status",path)
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
             publisher=module.publish
+        self.logger=lambda *parts:print(*parts,flush=True)
         self.publisher=publisher
         candidates=local_inventory([root,*existing_dirs])
         for item in items:
@@ -269,13 +343,13 @@ class ActivityObserver:
         with self.lock:self.external[item["id"]]=path
     def stream(self,position,stream,downloaded,total,speed,eta,combined):
         with self.lock:
-            self.transfer=dict(position=position,stream=stream,downloaded=downloaded,total=total,
+            self.transfer[position]=dict(position=position,stream=stream,downloaded=downloaded,total=total,
                                speed=speed,eta=eta,combined=combined,at=time.monotonic())
     def snapshot(self,state="running",now=None):
         now=time.monotonic() if now is None else now
         with self.lock:
             external=dict(self.external);transfer=dict(self.transfer)
-        verified={};partial_bytes=0;current=None
+        verified={};partial_bytes=0;partial_by_position={}
         for pos,item in enumerate(self.items,1):
             key=item["id"];p=self.root/(key+".mp4");index=self.root/(key+".json")
             try:
@@ -295,7 +369,7 @@ class ActivityObserver:
                 merged=sum(p.stat().st_size for p in files if p.name=="media.mp4")
                 components=sum(p.stat().st_size for p in files if p.name!="media.mp4")
                 n=max(merged,components)
-                if n>0:partial_bytes+=n;current=pos
+                if n>0:partial_bytes+=n;partial_by_position[pos]=n
             except OSError:pass
         done=len(verified);total=len(self.items);saved=sum(verified.values())
         if self.initial is None:self.initial=set(verified)
@@ -315,31 +389,39 @@ class ActivityObserver:
             eta=math.ceil(remaining_duration*elapsed/new_duration)
         elif self.rate>0 and saved>0 and source_seconds(set(verified))>0:
             eta=math.ceil(remaining_duration*saved/source_seconds(set(verified))/self.rate)
-        fresh=transfer and now-transfer.get("at",0)<20 and 1<=transfer.get("position",0)<=total and self.items[transfer["position"]-1]["id"] not in verified
-        if fresh:
-            current=transfer["position"]
-            partial_bytes=max(partial_bytes,int(transfer.get("combined") or 0))
-        rate=transfer.get("speed") if fresh and transfer.get("speed") else self.rate
+        transfers={}
+        fresh={pos:v for pos,v in transfer.items() if 0<=now-v.get("at",0)<20 and 1<=pos<=total and self.items[pos-1]["id"] not in verified}
+        # For a watcher, show active partials. For live workers, retain only fresh streams.
+        for pos,n in partial_by_position.items():
+            transfers[pos]={"position":pos,"receiving_bytes":n}
+        for pos,v in fresh.items():
+            row=transfers.setdefault(pos,{"position":pos,"receiving_bytes":0})
+            row["receiving_bytes"]=max(row["receiving_bytes"],int(v.get("combined") or 0))
+            row["stream"]=v["stream"]
+            if v.get("speed") is not None:row["bytes_per_second"]=round(v["speed"])
+            if v.get("eta") is not None:row["eta_seconds"]=round(v["eta"])
+            if v.get("downloaded") is not None and v.get("total"):row["percent"]=round(min(100,100*v["downloaded"]/v["total"]),1)
+        partial_bytes=sum(v["receiving_bytes"] for v in transfers.values())
+        rate=sum(v.get("bytes_per_second",0) for v in transfers.values()) if any("bytes_per_second" in v for v in transfers.values()) else self.rate
         if done==total:state="complete";eta=0
-        if state!="running":rate=0;current=None;eta=0 if state=="complete" else None
+        if state!="running":rate=0;transfers={};eta=0 if state=="complete" else None
         job=dict(title="Tang Math guided playlist",unit="recordings",state=state,done=done,total=total,
                  remaining=total-done,estimated=False,eta_seconds=eta,eta_estimated=eta is not None and eta>0,
-                 bytes=saved,downloading=1 if state=="running" and current else 0,
+                 bytes=saved,downloading=len(transfers),
                  receiving_bytes=partial_bytes if state=="running" else 0,bytes_per_second=max(0,round(rate or 0)),
                  updated_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
-        if current:job["current_position"]=current
-        if fresh and state=="running":
-            job["current_stream"]=transfer["stream"]
-            n,t=transfer.get("downloaded"),transfer.get("total")
-            if n is not None and t:job["current_percent"]=round(min(100,100*n/t),1)
-            if transfer.get("eta") is not None:job["current_eta_seconds"]=round(transfer["eta"])
+        if transfers:
+            job["transfers"]=[transfers[x] for x in sorted(transfers)][:8]
+            first=job["transfers"][0];job["current_position"]=first["position"]
+            for old,new in (("stream","current_stream"),("percent","current_percent"),("eta_seconds","current_eta_seconds")):
+                if old in first:job[new]=first[old]
         return job
     def publish(self,job):
         try:
             self.publisher({"tang-math-playlist":job},self.repo)
-            print("Activity Dashboard updated —",job["done"],"/",job["total"],"recordings",flush=True)
+            self.logger("Activity Dashboard updated —",job["done"],"/",job["total"],"recordings")
         except Exception:
-            print("Activity Dashboard sync pending — check private Git write access; downloads unaffected.",flush=True)
+            self.logger("Activity Dashboard sync pending — check private Git write access; downloads unaffected.")
     def loop(self,watch=False):
         while True:
             job=self.snapshot(self.final_state or "running");now=time.monotonic()
@@ -386,93 +468,125 @@ def local_only(args):
     if args.download:root.mkdir(mode=0o700,parents=True,exist_ok=True)
     if root.is_symlink():raise SystemExit("Refusing symlink destination.")
     candidates=local_inventory([root,*args.existing_dir]) if args.authorized_vimeo else []
-    print(f"Tang playlist downloader {SCRIPT_VERSION} | {args.fragments} parallel fragments | preferred {args.max_height}p",flush=True)
+    print(f"Tang playlist downloader {SCRIPT_VERSION} | {args.workers} video workers × {args.fragments} fragments | preferred {args.max_height}p",flush=True)
     print("Local destination:",root,flush=True)
+    console=LiveConsole()
     observer=None
-    if args.activity_repo and (args.download or args.watch_activity):
-        try:observer=ActivityObserver(items,root,args.existing_dir,args.activity_repo.expanduser(),args.activity_interval)
-        except Exception:
-            print("Activity Dashboard unavailable: check existing private repository and publisher. Downloads are unaffected.",flush=True)
-            if args.watch_activity:raise SystemExit(1)
+    if not args.no_dashboard and (args.download or args.watch_activity):
+        repo=discover_activity_repo(args.activity_repo)
+        if repo:
+            try:
+                observer=ActivityObserver(items,root,args.existing_dir,repo,args.activity_interval)
+                observer.logger=console.log
+                console.log("Activity Dashboard: connected to existing private checkout")
+            except Exception:console.log("Activity Dashboard unavailable; downloads unaffected.")
+        else:console.log("Activity Dashboard: no authorized private checkout found; downloads unaffected.")
     if args.watch_activity:
-        if not observer:raise SystemExit("Use --activity-repo with --watch-activity.")
+        if not observer:raise SystemExit("No private dashboard checkout found; use --activity-repo to select it.")
         return observer.watch()
     if observer and args.download:observer.start()
     try:
-        return local_batch(args,items,root,candidates,observer)
+        return local_batch(args,items,root,candidates,observer,console)
     finally:
+        console.close()
         if observer and args.download:observer.finish("stopped")
 
-def local_batch(args,items,root,candidates,observer):
+def download_one(args,item,position,total,root,observer,console,session,direct):
+    key=item["id"];prefix=f"[{position}/{total}] {key}"
+    target=root/(key+".mp4");index=root/(key+".json")
+    if session.stop.is_set():return ("cancelled",0,"")
+    console.update(prefix,"Connecting…")
+    try:
+        with tempfile.TemporaryDirectory(dir=root,prefix=".tang-") as tmp:
+            tmp=Path(tmp)
+            if direct:
+                part=tmp/"media.part"
+                size,digest=get_file(item["downloadUrl"],part,limit=8*1024**3)
+            else:
+                partials=root/".tang-partials"
+                if partials.is_symlink():raise VimeoDownloadError("refusing symlink partial directory",True)
+                hook=(lambda *values:observer.stream(position,*values)) if observer else None
+                part=get_vimeo(item,partials/key,args.max_height,args.fragments,prefix,hook,console,session)
+                size=part.stat().st_size
+                if size>8*1024**3:raise VimeoDownloadError("local video exceeds size limit",True)
+                console.update(prefix,"Verifying local file…")
+                digest=sha_file(part)
+            if session.stop.is_set():return ("cancelled",0,"")
+            record=tmp/"status.json"
+            record.write_text(json.dumps(dict(id=key,bytes=size,sha256=digest,title=item.get("title",""))))
+            os.link(part,target)
+            os.link(record,index)
+            if not direct:
+                part.unlink()
+                try:part.parent.rmdir()
+                except OSError:pass
+            return ("saved",size,"")
+    except VimeoDownloadError as exc:
+        if session.stop.is_set():return ("cancelled",0,"")
+        if exc.stop:session.cancel()
+        return ("failed",0,str(exc))
+    except Exception as exc:
+        if session.stop.is_set():return ("cancelled",0,"")
+        session.cancel()
+        return ("failed",0,"stopped: "+type(exc).__name__)
+
+def local_batch(args,items,root,candidates,observer,console):
     counts={"existing":0,"ready":0,"downloaded":0,"unavailable":0,"needs_authorization":0}
-    attempted=0
-    saved_bytes=0
+    saved_bytes=0;pending=[]
     for position,item in enumerate(items,1):
-        key=item["id"]
-        prefix=f"[{position}/{len(items)}] {key}"
-        url=item.get("downloadUrl")
-        target=root/(key+".mp4")
-        index=root/(key+".json")
+        key=item["id"];prefix=f"[{position}/{len(items)}] {key}"
+        target=root/(key+".mp4");index=root/(key+".json")
         if target.is_symlink() or index.is_symlink():raise SystemExit(key+": refusing symlink")
         if target.exists() and index.exists():
             try:verified=target.is_file() and index.is_file() and json.loads(index.read_text()).get("sha256")==sha_file(target)
             except (OSError,ValueError,AttributeError):verified=False
             if verified:
-                print(prefix,"verified, skipping");counts["existing"]+=1;overall(counts,len(items),saved_bytes);continue
+                console.log(prefix,"verified, skipping");counts["existing"]+=1;continue
             raise SystemExit(key+": existing file conflict, nothing overwritten")
         if args.authorized_vimeo:
             existing=find_existing(item,candidates)
             if existing:
                 if observer:observer.mark_existing(item,existing)
-                print(prefix,"existing matching full recording, skipping",existing.name);counts["existing"]+=1;overall(counts,len(items),saved_bytes);continue
+                console.log(prefix,"existing matching full recording, skipping",existing.name);counts["existing"]+=1;continue
         if target.exists() or index.exists():raise SystemExit(key+": existing file conflict, nothing overwritten")
-        direct=item.get("downloadAuthorized") is True and allowed_url(url)
+        direct=item.get("downloadAuthorized") is True and allowed_url(item.get("downloadUrl"))
         player=args.authorized_vimeo and vimeo_player(item)
         if not direct and not player:
-            print(prefix,"skipped: needs authorised direct MP4 or valid player link");counts["needs_authorization"]+=1;overall(counts,len(items),saved_bytes);continue
-        if attempted>=args.limit:continue
-        attempted+=1
+            console.log(prefix,"skipped: needs authorised direct MP4 or valid player link");counts["needs_authorization"]+=1;continue
+        if len(pending)>=args.limit:continue
+        pending.append((position,item,direct))
         if not args.download:
-            print(prefix,"ready ("+("direct MP4" if direct else "Vimeo")+")");counts["ready"]+=1;continue
-        print(prefix,"Connecting…",flush=True)
+            console.log(prefix,"ready ("+("direct MP4" if direct else "Vimeo")+")");counts["ready"]+=1
+    overall(counts,len(items),saved_bytes,console)
+    if args.download and pending:
+        session=DownloadSession();pool=concurrent.futures.ThreadPoolExecutor(max_workers=args.workers)
+        waiting=iter(pending);active={}
+        def fill():
+            while len(active)<args.workers and not session.stop.is_set():
+                try:position,item,direct=next(waiting)
+                except StopIteration:break
+                f=pool.submit(download_one,args,item,position,len(items),root,observer,console,session,direct)
+                active[f]=(position,item["id"])
         try:
-            with tempfile.TemporaryDirectory(dir=root,prefix=".tang-") as tmp:
-                tmp=Path(tmp)
-                if direct:
-                    part=tmp/"media.part"
-                    size,digest=get_file(url,part,limit=8*1024**3)
-                else:
-                    partials=root/".tang-partials"
-                    if partials.is_symlink():raise VimeoDownloadError("refusing symlink partial directory",True)
-                    hook=(lambda *values:observer.stream(position,*values)) if observer else None
-                    part=get_vimeo(item,partials/key,args.max_height,args.fragments,prefix,hook)
-                    size=part.stat().st_size
-                    if size>8*1024**3:raise VimeoDownloadError("local video exceeds size limit",True)
-                    digest=sha_file(part)
-                record=tmp/"status.json"
-                record.write_text(json.dumps(dict(id=key,bytes=size,sha256=digest,title=item.get("title",""))))
-                os.link(part,target)
-                os.link(record,index)
-                if not direct:
-                    part.unlink()
-                    try:part.parent.rmdir()
-                    except OSError:pass
-                saved_bytes+=size
-                print(prefix,"saved",size,"bytes");counts["downloaded"]+=1
-                overall(counts,len(items),saved_bytes)
-            time.sleep(1)
-        except VimeoDownloadError as exc:
-            counts["unavailable"]+=1
-            print(prefix,str(exc))
-            overall(counts,len(items),saved_bytes)
-            if exc.stop:break
-        except Exception as exc:
-            counts["unavailable"]+=1
-            print(prefix,"stopped:",type(exc).__name__)
-            overall(counts,len(items),saved_bytes)
-            break
+            fill()
+            while active:
+                done,_=concurrent.futures.wait(active,return_when=concurrent.futures.FIRST_COMPLETED)
+                for f in done:
+                    position,key=active.pop(f);prefix=f"[{position}/{len(items)}] {key}"
+                    status,size,error=f.result()
+                    if status=="saved":
+                        counts["downloaded"]+=1;saved_bytes+=size;console.done(prefix,"saved",size,"bytes")
+                    elif status=="failed":
+                        counts["unavailable"]+=1;console.done(prefix,error)
+                    else:console.done(prefix,"paused; partial retained")
+                    overall(counts,len(items),saved_bytes,console)
+                fill()
+        except KeyboardInterrupt:
+            session.cancel();console.log("Interrupted. Partial files retained; re-run to resume.");raise SystemExit(130)
+        finally:
+            pool.shutdown(wait=True,cancel_futures=True)
     counts["not_processed"]=len(items)-sum(counts.values())
-    print("Summary:",json.dumps(counts))
+    console.close();print("Summary:",json.dumps(counts))
     if args.download and (counts["unavailable"] or counts["needs_authorization"]):raise SystemExit(1)
 
 
@@ -480,7 +594,9 @@ def main():
     global r2
     parser=argparse.ArgumentParser()
     parser.add_argument("--version",action="version",version=SCRIPT_VERSION)
-    parser.add_argument("--activity-repo",type=Path,help="Existing private repository used by the shared Activity Dashboard publisher")
+    parser.add_argument("--activity-repo",type=Path,help="Optional override for auto-detected private dashboard checkout")
+    parser.add_argument("--no-dashboard",action="store_true",help="Disable dashboard telemetry")
+    parser.add_argument("--workers",type=int,choices=range(1,5),default=3,help="Simultaneous video downloads (default 3, max 4)")
     parser.add_argument("--activity-interval",type=int,choices=range(15,121),default=30,help="Dashboard publication interval, seconds")
     parser.add_argument("--watch-activity",action="store_true",help="Monitor an already-running local download without downloading media")
     parser.add_argument("--fragments",type=int,choices=range(1,9),default=4,help="Parallel HLS/DASH fragments (default 4, max 8)")
@@ -495,7 +611,8 @@ def main():
     args=parser.parse_args()
     if args.local_queue:
         if args.r2 or not 1<=args.limit<=2000:parser.error("Use local mode alone and a limit of 1–2000")
-        if args.watch_activity and (args.download or not args.activity_repo):parser.error("Watching requires --activity-repo and no --download")
+        if args.watch_activity and (args.download or args.no_dashboard):parser.error("Watching requires dashboard enabled and no --download")
+        if args.workers*args.fragments>24:parser.error("Use at most 24 total parallel fragments")
         return local_only(args)
     if args.authorized_vimeo or args.existing_dir or args.activity_repo or args.watch_activity or args.download or not args.r2:parser.error("Choose --local-queue FILE for a local preview")
     spec=importlib.util.spec_from_file_location("private_r2",HERE/"migrate-tang-r2.py")

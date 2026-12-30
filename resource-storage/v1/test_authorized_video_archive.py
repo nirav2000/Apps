@@ -157,6 +157,34 @@ class VimeoLocalTests(unittest.TestCase):
             final=observer.snapshot("stopped",start+20)
             self.assertEqual(final["state"],"complete");self.assertEqual(final["done"],2)
             self.assertEqual(final["eta_seconds"],0)
+    def test_multiple_downloads_overlap(self):
+        import json,threading
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as t,patch.object(media.shutil,"which",return_value="/bin/tool"),patch.object(media,"duration_matches",return_value=True):
+            root=Path(t);q=root/"q.json";dest=root/"movies";barrier=threading.Barrier(2,timeout=3)
+            q.write_text(json.dumps({"schema":1,"enabled":False,"items":[self.item(),self.item("1235")]}))
+            def run(cmd,**kwargs):
+                barrier.wait()
+                output=Path(cmd[cmd.index("--output")+1].replace("%(ext)s","mp4"))
+                output.write_bytes(b"test file")
+                return SimpleNamespace(returncode=0,stderr="",stdout="")
+            with patch.object(media,"run_yt_dlp",side_effect=run),patch("sys.argv",["archive","--local-queue",str(q),"--directory",str(dest),"--authorized-vimeo","--limit","51","--workers","2","--no-dashboard","--download"]):
+                media.main()
+            self.assertTrue((dest/"vimeo-1234.mp4").is_file());self.assertTrue((dest/"vimeo-1235.mp4").is_file())
+    def test_live_console_rewrites_in_place(self):
+        import io
+        class TTY(io.StringIO):
+            def isatty(self):return True
+        out=TTY();console=media.LiveConsole(out)
+        console.update("[1/51] vimeo-1234","10%")
+        console.total("Overall: 0/51")
+        console.update("[2/51] vimeo-1235","20%")
+        console.total("Overall: 0/51")
+        console.done("[1/51] vimeo-1234","saved")
+        console.close()
+        self.assertIn("\x1b[1A",out.getvalue())
+        self.assertIn("[2/51]",out.getvalue())
+        self.assertIn("saved",out.getvalue())
     def test_errors_never_print_private_player_urls(self):
         error=media.safe_error("ERROR: Request to https://player.vimeo.com/video/1?h=private failed")
         self.assertNotIn("private",error)
@@ -167,7 +195,7 @@ class VimeoLocalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t,patch.object(media.shutil,"which",return_value="/bin/tool"),patch.object(media,"run_yt_dlp",return_value=SimpleNamespace(returncode=1,stderr="HTTP Error 403: Forbidden",stdout="")) as process:
             root=Path(t);q=root/"q.json";dest=root/"movies"
             q.write_text(json.dumps({"schema":1,"enabled":False,"items":[self.item(),self.item("1235")]}))
-            with patch("sys.argv",["archive","--local-queue",str(q),"--directory",str(dest),"--authorized-vimeo","--limit","51","--download"]):
+            with patch("sys.argv",["archive","--local-queue",str(q),"--directory",str(dest),"--authorized-vimeo","--limit","51","--workers","1","--download"]):
                 with self.assertRaises(SystemExit):media.main()
             self.assertEqual(process.call_count,1)
             self.assertFalse((dest/"vimeo-1234.mp4").exists())
