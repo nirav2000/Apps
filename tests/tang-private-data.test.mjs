@@ -149,3 +149,36 @@ test('Pre-K and unscored game history are allowed without overwriting learning m
  const mark={lesson:'g6l070',id:now+'-'+'c'.repeat(24),phase:'teaching',at:now,correct:0,total:0,support:'unknown',novel:false,markerId:null};
  assert.equal((await invoke(mark,'?evidence=1')).status,200);
 });
+test('viewing sync keeps two profiles and merges concurrent clip completion and newer cursor',async()=>{
+ const db=new Map(),origin='https://nirav2000.github.io',e={FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON:JSON.stringify({project_id:'kk-syllabus'})},token=async()=> 'mock-token';
+ let rev=0,conflict=false;
+ const f=async(url,opts)=>{
+  if(url.endsWith(':commit')){
+   const w=JSON.parse(opts.body).writes[0],name=w.update.name;
+   assert.match(name,/\/progress\/tang-viewing-(parent|sai)$/);
+   const old=db.get(name);
+   assert.deepEqual(w.currentDocument,old?{updateTime:old.updateTime}:{exists:false});
+   if(conflict){conflict=false;return Response.json({error:{status:'ABORTED'}},{status:409})}
+   db.set(name,{...w.update,updateTime:String(++rev)});return Response.json({});
+  }
+  const d=db.get(url.split('/v1/')[1]);return d?Response.json(d):Response.json({}, {status:404});
+ };
+ const invoke=(profile,body,session=pass,o=origin)=>{const u=new URL('https://example.test/app-monitor/tang/viewing?profile='+profile);return route(new Request(u,{method:body?'POST':'GET',headers:{Origin:o},...(body?{body:JSON.stringify(body)}:{})}),e,{},u,session,f,token)};
+ const blank={clips:{},cursors:{},settings:{}};
+ assert.equal((await invoke('parent',null,null)).status,401);
+ assert.equal((await invoke('unknown')).status,400);
+ assert.equal((await invoke('parent',null,pass,'https://evil.test')).status,403);
+ assert.deepEqual((await(await invoke('sai')).json()).state,blank);
+ const now=Date.now();
+ const first={clips:{2120:{time:0,updated:now-10,done:true}},cursors:{course:{id:'2120',updated:now-10}},settings:{rate:{value:2,updated:now-10}}};
+ assert.equal((await invoke('parent',first)).status,200);
+ conflict=true;
+ const second={clips:{2120:{time:45,updated:now,done:false},2121:{time:19,updated:now,done:false}},cursors:{course:{id:'2121',updated:now}},settings:{}};
+ const res=await(await invoke('parent',second)).json();
+ assert.equal(res.state.clips[2120].done,true);assert.equal(res.state.clips[2120].time,45);
+ assert.equal(res.state.cursors.course.id,'2121');assert.equal(res.state.settings.rate.value,2);
+ assert.equal((await invoke('parent',first)).status,200);
+ assert.equal((await(await invoke('parent')).json()).state.cursors.course.id,'2121');
+ assert.deepEqual((await(await invoke('sai')).json()).state,blank);
+ assert.equal((await invoke('sai',{...blank,settings:{rate:{value:20,updated:now}}})).status,400);
+});

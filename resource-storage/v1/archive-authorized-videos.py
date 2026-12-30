@@ -84,9 +84,6 @@ def local_only(args):
     for item in items:
         key=item["id"]
         url=item.get("downloadUrl")
-        if item.get("downloadAuthorized") is not True or not allowed_url(url):
-            print(key,"skipped: needs authorised direct MP4")
-            continue
         target=root/(key+".mp4")
         index=root/(key+".json")
         if target.is_symlink() or index.is_symlink():
@@ -96,6 +93,9 @@ def local_only(args):
                 print(key,"verified, skipping")
                 continue
             raise SystemExit(key+": existing file conflict, nothing overwritten")
+        if item.get("downloadAuthorized") is not True or not allowed_url(url):
+            print(key,"skipped: needs authorised direct MP4")
+            continue
         if attempted>=args.limit:break
         attempted+=1
         if not args.download:

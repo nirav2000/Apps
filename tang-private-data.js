@@ -99,6 +99,7 @@ export async function handleTangPrivateRoute(request,env,headers,url,session,fet
  if(!session?.ok)return json({error:'Authentication required'},401,headers);
  if(session.record?.method!=='passkey'&&!(session.record?.method==='device'&&session.record.scope==='tang'))return json({error:'Administrator passkey required'},403,headers);
  const path=url.pathname.replace(/^\/app-monitor\/tang\//,'');
+ if(path==='viewing')return tangViewing(request,env,headers,url,fetcher,getGoogleToken);
  if(path==='progress')return tangProgress(request,env,headers,url,fetcher,getGoogleToken);
  if(path==='images'||path.startsWith('images/'))return handlePreview(request,env,headers,path,fetcher);
  if(Object.prototype.hasOwnProperty.call(FILES,path)){
@@ -349,4 +350,69 @@ async function tangEvidence(request,env,headers,url,f,getGoogleToken){
   }
  }catch{return json({error:'Assessment evidence unavailable. No cloud save confirmed.'},503,headers)}
  return json({error:'Assessment evidence conflict; retry'},409,headers);
+}
+
+const VIEW_CLIP=/^(?:[2-5]\d{3}|p\d{1,3})$/;
+const VIEW_SCOPE=/^(?:course|0[1-9]|[1-4]\d)$/;
+const VIEW_RATES=[0.5,0.75,1,1.25,1.5,1.75,2];
+function validViewing(v){
+ if(!v||typeof v!=='object'||!v.clips||!v.cursors||!v.settings)return null;
+ const time=x=>Number.isSafeInteger(x)&&x>=0&&x<=Date.now()+300000;
+ const seconds=x=>Number.isFinite(x)&&x>=0&&x<=43200;
+ const clips={},cursors={},settings={};
+ if(Object.keys(v.clips).length>100||Object.keys(v.cursors).length>50)return null;
+ for(const [id,x] of Object.entries(v.clips)){
+  if(!VIEW_CLIP.test(id)||!x||!time(x.updated)||!seconds(x.time)||typeof x.done!=='boolean')return null;
+  clips[id]={time:Math.floor(x.time),updated:x.updated,done:x.done};
+ }
+ for(const [id,x] of Object.entries(v.cursors)){
+  if(!VIEW_SCOPE.test(id)||!x||!VIEW_CLIP.test(x.id)||!time(x.updated))return null;
+  cursors[id]={id:x.id,updated:x.updated};
+ }
+ for(const [id,x] of Object.entries(v.settings)){
+  if(!x||!time(x.updated)||!(['auto','prompts'].includes(id)?typeof x.value==='boolean':id==='rate'&&VIEW_RATES.includes(x.value)))return null;
+  settings[id]={value:x.value,updated:x.updated};
+ }
+ return {clips,cursors,settings};
+}
+export function mergeViewing(a,b){
+ const out={clips:{...a.clips},cursors:{...a.cursors},settings:{...a.settings}};
+ for(const key of Object.keys(out))for(const [id,x] of Object.entries(b[key])){
+  const prev=out[key][id];
+  const newest=prev&&prev.updated>x.updated?prev:x;
+  out[key][id]=key==='clips'?{...newest,done:!!(prev?.done||x.done)}:newest;
+ }
+ return out;
+}
+async function tangViewing(request,env,headers,url,f,getGoogleToken){
+ if(request.headers.get('Origin')!=='https://nirav2000.github.io')return json({error:'Forbidden origin'},403,headers);
+ if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed'},405,headers);
+ const profile=url.searchParams.get('profile');
+ if(!['parent','sai'].includes(profile))return json({error:'Invalid profile'},400,headers);
+ let incoming;
+ if(request.method==='POST'){
+  const raw=await request.text();if(raw.length>40000)return json({error:'Record too large'},413,headers);
+  try{incoming=validViewing(JSON.parse(raw))}catch{}
+  if(!incoming)return json({error:'Invalid viewing progress'},400,headers);
+ }
+ const path=FS_COLLECTION+'/tang-viewing-'+profile;
+ try{
+  if(typeof getGoogleToken!=='function'||JSON.parse(env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON||'null')?.project_id!==FS_PROJECT)throw Error('Shared Firebase unavailable');
+  const token=await getGoogleToken(env);if(!token)throw Error('No authorization');
+  for(let i=0;i<4;i++){
+   const prior=await fsCall(f,token,'/'+path);
+   let state={clips:{},cursors:{},settings:{}};
+   if(prior){
+    const data=decodeFields(prior.fields);
+    if(data.app!=='tang-viewing'||data.profile!==profile||data.schema!==1)throw Error('Invalid stored progress');
+    state=validViewing(JSON.parse(data.payload));if(!state)throw Error('Invalid saved progress');
+   }
+   if(!incoming)return json({ok:true,storage:'firestore',state},200,headers);
+   state=mergeViewing(state,incoming);
+   try{
+    await fsCall(f,token,':commit','POST',{writes:[{update:doc(path,{app:'tang-viewing',profile,schema:1,payload:JSON.stringify(state)}),currentDocument:precondition(prior)}]});
+    return json({ok:true,storage:'firestore',state},200,headers);
+   }catch(e){if(e.conflict&&i<3)continue;throw e}
+  }
+ }catch{return json({error:'Shared Firestore unavailable. No cloud save confirmed.'},503,headers)}
 }
