@@ -1,11 +1,11 @@
 """Resumable private archive of expressly authorized, provider-supplied MP4 files.
 
-The private R2 queue is the authority; no crawling, HLS extraction, cookies,
-playback URL conversion or bypassing login/download restrictions. A Vimeo player
-URL is not an authorized download URL. Put approved-queue.json in private R2
-only after confirming download/retention rights. Never log signed URLs.
+The legacy R2 workflow accepts approved direct MP4 files only. The explicit
+local-only Vimeo mode can use the user's existing playlist player links for
+recordings they have permission to retain offline. No access-control bypass,
+cookies, proxies, or DRM workarounds; never log private URLs.
 """
-import argparse, hashlib, importlib.util, json, os, re, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, hashlib, importlib.util, json, math, os, re, shutil, subprocess, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 r2=None
@@ -49,7 +49,7 @@ def get_file(url,path,limit=LIMIT):
         with path.open("wb") as out:
             while chunk:=response.read(1024*1024):
                 total+=len(chunk)
-                if total>LIMIT or total>int(length):raise ValueError("Video size mismatch")
+                if total>limit or total>int(length):raise ValueError("Video size mismatch")
                 out.write(chunk)
         if total!=int(length):raise ValueError("Incomplete video")
     with path.open("rb") as f:
@@ -58,6 +58,99 @@ def get_file(url,path,limit=LIMIT):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         return None
+
+# Local-only Vimeo workflow. The --authorized-vimeo flag is the user's explicit
+# confirmation that they have permission to retain these recordings offline.
+# Do not supply session cookies, impersonation, DRM workarounds or proxy options.
+def vimeo_player(item):
+    """Only a player link matching its stable Vimeo ID is accepted."""
+    try:
+        u=urllib.parse.urlsplit(item.get("playerUrl",""))
+        m=re.fullmatch(r"/video/(\d{1,15})/?",u.path)
+        if not m or item.get("id")!="vimeo-"+m[1] or u.scheme!="https" or u.netloc!="player.vimeo.com" or u.fragment:
+            return None
+        return u.geturl()
+    except (ValueError,TypeError):return None
+
+def media_duration(path):
+    try:
+        result=subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=codec_type:format=duration","-of","json",str(path)],
+            capture_output=True,text=True,timeout=60,check=True)
+        meta=json.loads(result.stdout)
+        if not any(s.get("codec_type")=="video" for s in meta.get("streams",[])):return None
+        duration=float(meta["format"]["duration"])
+        return duration if math.isfinite(duration) and duration>0 else None
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):return None
+
+def duration_matches(path,item):
+    actual=media_duration(path)
+    expected=item.get("durationSeconds")
+    if actual is None or not isinstance(expected,(int,float)) or not math.isfinite(expected) or expected<=0:return False
+    # Catalogue durations come from teaching recordings/captions, not byte-exact media manifests.
+    return abs(actual-expected)<=max(20,expected*.08) and all(
+        isinstance(clip,dict) and isinstance(clip.get("end"),(int,float)) and actual+8>=clip["end"]
+        for clip in item.get("clips",[]))
+
+def normalize_title(s):
+    return " ".join(re.findall(r"\w+",str(s).casefold()))
+
+def local_inventory(roots):
+    result=[]
+    seen=set()
+    for root in roots:
+        root=root.expanduser()
+        if not root.is_dir() or root.is_symlink():continue
+        for directory,dirs,files in os.walk(root,followlinks=False):
+            dirs[:]=[d for d in dirs if not d.startswith(".") and not (Path(directory)/d).is_symlink()]
+            for name in files:
+                p=Path(directory)/name
+                if p.suffix.lower() not in (".mp4",".m4v",".mov",".mkv",".webm") or p.is_symlink():continue
+                if p not in seen:seen.add(p);result.append(p)
+    return result
+
+def find_existing(item,candidates):
+    ident=item["id"]
+    vimeo_id=ident.removeprefix("vimeo-")
+    if not vimeo_id.isdigit():return None
+    token=re.compile(r"(?<!\d)"+re.escape(vimeo_id)+r"(?!\d)")
+    titles={normalize_title(item.get("title",""))}
+    # An exact title can match old copies with no ID, provided the full duration agrees.
+    titles.discard("")
+    for p in candidates:
+        if token.search(p.stem) or normalize_title(p.stem) in titles:
+            if duration_matches(p,item):return p
+    return None
+
+class VimeoDownloadError(Exception):
+    def __init__(self,reason,stop=False):
+        super().__init__(reason)
+        self.stop=stop
+
+def get_vimeo(item,folder,height):
+    url=vimeo_player(item)
+    if not url:raise VimeoDownloadError("invalid Vimeo player reference",True)
+    if folder.is_symlink():raise VimeoDownloadError("refusing symlink",True)
+    folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if any(p.is_symlink() for p in folder.iterdir()):raise VimeoDownloadError("refusing symlink in partial download",True)
+    target=folder/"media.mp4"
+    # Stable output path allows the downloader to resume partial files on the next run.
+    if target.is_file() and duration_matches(target,item):return target
+    if target.exists():raise VimeoDownloadError("existing partial MP4 needs review",True)
+    command=["yt-dlp","--ignore-config","--no-playlist","--no-overwrites","--continue",
+              "--no-progress","--quiet","--no-warnings","--socket-timeout","30",
+              "--retries","0","--fragment-retries","0","--max-filesize","8G",
+              "--format",f"bv*[height<={height}][ext=mp4]+ba[ext=m4a]/b[height<={height}][ext=mp4]",
+              "--merge-output-format","mp4","--output",str(folder/"media.%(ext)s"),"--batch-file","-"]
+    # The input URL (including any private hash) never appears in logs or command-line arguments.
+    result=subprocess.run(command,input=url+"\n",capture_output=True,text=True)
+    if result.returncode:
+        detail=(result.stderr+" "+result.stdout).lower()
+        if any(t in detail for t in ("http error 429","too many requests","rate limit","http error 401","http error 403","sign in","log in","login required","password","private video","not authorized","not authorised","permission","forbidden","drm","geo-restricted","not available in your country","download disabled")):
+            raise VimeoDownloadError("access restriction or rate limit reported; no bypass attempted",True)
+        raise VimeoDownloadError("video unavailable or download failed; re-run to retry")
+    if not target.is_file() or not duration_matches(target,item):
+        raise VimeoDownloadError("download did not produce a complete matching video",True)
+    return target
 
 def local_only(args):
     """Explicit local mode. Never initialise R2 or persist signed URLs."""
@@ -75,45 +168,77 @@ def local_only(args):
     root=args.directory.expanduser()
     if not args.download:
         print("Preview only. No network requests or file writes.")
-    elif data.get("enabled") is not True:
+    elif data.get("enabled") is not True and not args.authorized_vimeo:
         raise SystemExit("Local queue is disabled.")
-    else:
-        root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if args.authorized_vimeo and not shutil.which("ffprobe"):
+        raise SystemExit("Install ffmpeg first (brew install ffmpeg).")
+    if args.download and args.authorized_vimeo and not shutil.which("yt-dlp"):
+        raise SystemExit("Install yt-dlp first (brew install yt-dlp).")
+    if args.download:root.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if root.is_symlink():raise SystemExit("Refusing symlink destination.")
+    candidates=local_inventory([root,*args.existing_dir]) if args.authorized_vimeo else []
     print("Local destination:",root)
+    counts={"existing":0,"ready":0,"downloaded":0,"unavailable":0,"needs_authorization":0}
     attempted=0
     for item in items:
         key=item["id"]
         url=item.get("downloadUrl")
         target=root/(key+".mp4")
         index=root/(key+".json")
-        if target.is_symlink() or index.is_symlink():
-            raise SystemExit(key+": refusing symlink")
-        if target.exists() or index.exists():
-            if target.is_file() and index.is_file() and json.loads(index.read_text()).get("sha256")==sha_file(target):
-                print(key,"verified, skipping")
-                continue
+        if target.is_symlink() or index.is_symlink():raise SystemExit(key+": refusing symlink")
+        if target.exists() and index.exists():
+            try:verified=target.is_file() and index.is_file() and json.loads(index.read_text()).get("sha256")==sha_file(target)
+            except (OSError,ValueError,AttributeError):verified=False
+            if verified:
+                print(key,"verified, skipping");counts["existing"]+=1;continue
             raise SystemExit(key+": existing file conflict, nothing overwritten")
-        if item.get("downloadAuthorized") is not True or not allowed_url(url):
-            print(key,"skipped: needs authorised direct MP4")
-            continue
-        if attempted>=args.limit:break
+        if args.authorized_vimeo:
+            existing=find_existing(item,candidates)
+            if existing:
+                print(key,"existing matching full recording, skipping",existing.name);counts["existing"]+=1;continue
+        if target.exists() or index.exists():raise SystemExit(key+": existing file conflict, nothing overwritten")
+        direct=item.get("downloadAuthorized") is True and allowed_url(url)
+        player=args.authorized_vimeo and vimeo_player(item)
+        if not direct and not player:
+            print(key,"skipped: needs authorised direct MP4 or valid player link");counts["needs_authorization"]+=1;continue
+        if attempted>=args.limit:continue
         attempted+=1
         if not args.download:
-            print(key,"ready")
-            continue
+            print(key,"ready ("+("direct MP4" if direct else "Vimeo")+")");counts["ready"]+=1;continue
         try:
             with tempfile.TemporaryDirectory(dir=root,prefix=".tang-") as tmp:
                 tmp=Path(tmp)
-                part=tmp/"media.part"
-                size,digest=get_file(url,part,limit=8*1024**3)
+                if direct:
+                    part=tmp/"media.part"
+                    size,digest=get_file(url,part,limit=8*1024**3)
+                else:
+                    partials=root/".tang-partials"
+                    if partials.is_symlink():raise VimeoDownloadError("refusing symlink partial directory",True)
+                    part=get_vimeo(item,partials/key,args.max_height)
+                    size=part.stat().st_size
+                    if size>8*1024**3:raise VimeoDownloadError("local video exceeds size limit",True)
+                    digest=sha_file(part)
                 record=tmp/"status.json"
-                record.write_text(json.dumps(dict(id=key,bytes=size,sha256=digest)))
+                record.write_text(json.dumps(dict(id=key,bytes=size,sha256=digest,title=item.get("title",""))))
                 os.link(part,target)
                 os.link(record,index)
-                print(key,"saved",size,"bytes")
+                if not direct:
+                    part.unlink()
+                    try:part.parent.rmdir()
+                    except OSError:pass
+                print(key,"saved",size,"bytes");counts["downloaded"]+=1
             time.sleep(1)
+        except VimeoDownloadError as exc:
+            counts["unavailable"]+=1
+            print(key,str(exc))
+            if exc.stop:break
         except Exception as exc:
-            raise SystemExit(key+": stopped: "+type(exc).__name__) from None
+            counts["unavailable"]+=1
+            print(key,"stopped:",type(exc).__name__)
+            break
+    counts["not_processed"]=len(items)-sum(counts.values())
+    print("Summary:",json.dumps(counts))
+    if args.download and (counts["unavailable"] or counts["needs_authorization"]):raise SystemExit(1)
 
 
 def main():
@@ -123,12 +248,15 @@ def main():
     parser.add_argument("--local-queue",type=Path,help="Local JSON queue, never contacts Cloudflare")
     parser.add_argument("--directory",type=Path,default=Path.home()/"Movies"/"Tang Math")
     parser.add_argument("--download",action="store_true",help="Start approved local downloads (default is preview)")
+    parser.add_argument("--authorized-vimeo",action="store_true",help="Confirm permission to retain the playlist's Vimeo recordings; local mode only")
+    parser.add_argument("--existing-dir",type=Path,action="append",default=[],help="Additional local video directory to check recursively (repeatable)")
+    parser.add_argument("--max-height",type=int,choices=[360,480,720,1080],default=720,help="Maximum Vimeo video resolution (default 720p)")
     parser.add_argument("--r2",action="store_true",help="Explicit legacy cloud workflow only")
     args=parser.parse_args()
     if args.local_queue:
         if args.r2 or not 1<=args.limit<=2000:parser.error("Use local mode alone and a limit of 1–2000")
         return local_only(args)
-    if args.download or not args.r2:parser.error("Choose --local-queue FILE for a local preview")
+    if args.authorized_vimeo or args.existing_dir or args.download or not args.r2:parser.error("Choose --local-queue FILE for a local preview")
     spec=importlib.util.spec_from_file_location("private_r2",HERE/"migrate-tang-r2.py")
     r2=importlib.util.module_from_spec(spec);spec.loader.exec_module(r2)
     if not 1<=args.limit<=5:raise ValueError("Batch limit must be 1-5")

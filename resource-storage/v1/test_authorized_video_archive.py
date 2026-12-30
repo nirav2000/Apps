@@ -62,4 +62,55 @@ class ArchiveTests(unittest.TestCase):
             self.assertEqual(op.return_value.open.call_count,1)
             self.assertEqual((dest/"one.mp4").read_bytes(),body)
             self.assertNotIn("secret",(dest/"one.json").read_text())
+
+class VimeoLocalTests(unittest.TestCase):
+    def item(self,ident="1234"):
+        return {"id":"vimeo-"+ident,"title":"Lesson example","playerUrl":"https://player.vimeo.com/video/"+ident+"?h=secret","durationSeconds":100,"clips":[{"end":90}],"downloadAuthorized":False}
+    def test_player_validation(self):
+        item=self.item()
+        self.assertTrue(media.vimeo_player(item))
+        for url in ["https://vimeo.com/1234","https://player.vimeo.com/video/1235","https://player.vimeo.com.attacker.invalid/video/1234","https://user@player.vimeo.com/video/1234"]:
+            self.assertIsNone(media.vimeo_player(dict(item,playerUrl=url)))
+    def test_inventory_matches_id_or_title_and_full_duration(self):
+        with tempfile.TemporaryDirectory() as t,patch.object(media,"media_duration",return_value=100):
+            root=Path(t);p=root/"previous title [1234].mp4";p.touch()
+            self.assertEqual(media.find_existing(self.item(),media.local_inventory([root])),p)
+            p.rename(root/"Lesson example.mov")
+            self.assertEqual(media.find_existing(self.item(),media.local_inventory([root])),root/"Lesson example.mov")
+            with patch.object(media,"media_duration",return_value=30):
+                self.assertIsNone(media.find_existing(self.item(),media.local_inventory([root])))
+    def test_preview_no_network_then_download_and_skip(self):
+        import json
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as t,patch.object(media,"read_json",side_effect=AssertionError),patch.object(media,"write_json",side_effect=AssertionError),patch.object(media.time,"sleep"),patch.object(media.shutil,"which",return_value="/bin/tool"),patch.object(media,"duration_matches",return_value=True):
+            root=Path(t);queue=root/"q.json";dest=root/"movies"
+            queue.write_text(json.dumps({"schema":1,"enabled":False,"items":[self.item(),self.item("1235")]}))
+            argv=["archive","--local-queue",str(queue),"--directory",str(dest),"--authorized-vimeo","--limit","51"]
+            def run(cmd,**kwargs):
+                self.assertEqual(cmd[0],"yt-dlp")
+                self.assertNotIn("secret"," ".join(cmd))
+                self.assertIn("?h=secret",kwargs["input"])
+                self.assertNotIn("--cookies",cmd)
+                output=Path(cmd[cmd.index("--output")+1].replace("%(ext)s","mp4"))
+                output.write_bytes(b"test file")
+                return SimpleNamespace(returncode=0,stderr="",stdout="")
+            with patch.object(media.subprocess,"run",side_effect=run) as process,patch("sys.argv",argv):
+                media.main();process.assert_not_called();self.assertFalse(dest.exists())
+                with patch("sys.argv",argv+["--download"]):
+                    media.main();media.main()
+                self.assertEqual(process.call_count,2)
+                self.assertNotIn("secret",(dest/"vimeo-1234.json").read_text())
+                self.assertTrue((dest/"vimeo-1235.mp4").is_file())
+    def test_access_denied_stops_and_does_not_publish(self):
+        import json
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as t,patch.object(media.shutil,"which",return_value="/bin/tool"),patch.object(media.subprocess,"run",return_value=SimpleNamespace(returncode=1,stderr="HTTP Error 403: Forbidden",stdout="")) as process:
+            root=Path(t);q=root/"q.json";dest=root/"movies"
+            q.write_text(json.dumps({"schema":1,"enabled":False,"items":[self.item(),self.item("1235")]}))
+            with patch("sys.argv",["archive","--local-queue",str(q),"--directory",str(dest),"--authorized-vimeo","--limit","51","--download"]):
+                with self.assertRaises(SystemExit):media.main()
+            self.assertEqual(process.call_count,1)
+            self.assertFalse((dest/"vimeo-1234.mp4").exists())
+
 if __name__=="__main__":unittest.main()
+
