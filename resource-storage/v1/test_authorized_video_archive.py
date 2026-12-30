@@ -123,9 +123,40 @@ class VimeoLocalTests(unittest.TestCase):
         cmd=[sys.executable,"-c","import sys;sys.stdin.read();print('TANG_PROGRESS|1048576|2097152|1048576|3|4|8');print('https://example.com/?secret=123');print('TANG_POSTPROCESS|started')"]
         with redirect_stdout(log):result=media.run_yt_dlp(cmd,input="private URL",prefix="[1/51]")
         self.assertEqual(result.returncode,0)
-        self.assertIn("[1/51] 1.0 MiB",log.getvalue())
+        self.assertIn("[1/51] Stream 1 · 1.0 MiB",log.getvalue())
         self.assertIn("Combining / remuxing",log.getvalue())
         self.assertNotIn("secret",log.getvalue())
+    def test_activity_watcher_counts_files_speed_and_eta(self):
+        import json
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);publish=Mock()
+            items=[self.item(),self.item("1235")]
+            observer=media.ActivityObserver(items,root,[],root,publisher=publish)
+            start=observer.started
+            self.assertEqual(observer.snapshot(now=start)["done"],0)
+            f=root/"vimeo-1234.mp4";f.write_bytes(b"video"*100)
+            (root/"vimeo-1234.json").write_text(json.dumps({"id":"vimeo-1234","bytes":f.stat().st_size,"sha256":"a"*64}))
+            partial=root/".tang-partials"/"vimeo-1235";partial.mkdir(parents=True)
+            (partial/"media.f001.mp4.part").write_bytes(b"x"*100)
+            job=observer.snapshot(now=start+10)
+            self.assertEqual(job["done"],1);self.assertEqual(job["total"],2)
+            self.assertEqual(job["receiving_bytes"],100);self.assertEqual(job["current_position"],2)
+            self.assertGreater(job["bytes_per_second"],0);self.assertGreater(job["eta_seconds"],0)
+            observer.stream(2,2,100,200,400,2,300)
+            job=observer.snapshot()
+            self.assertEqual(job["current_stream"],2);self.assertEqual(job["current_percent"],50)
+            observer.publish(job)
+            payload=publish.call_args.args[0]
+            self.assertEqual(payload["tang-math-playlist"]["total"],2)
+            self.assertNotIn("playerUrl",json.dumps(payload))
+            self.assertNotIn("secret",json.dumps(payload))
+            self.assertNotIn(str(root),json.dumps(payload))
+            f2=root/"vimeo-1235.mp4";f2.write_bytes(b"second")
+            (root/"vimeo-1235.json").write_text(json.dumps({"id":"vimeo-1235","bytes":f2.stat().st_size,"sha256":"b"*64}))
+            final=observer.snapshot("stopped",start+20)
+            self.assertEqual(final["state"],"complete");self.assertEqual(final["done"],2)
+            self.assertEqual(final["eta_seconds"],0)
     def test_errors_never_print_private_player_urls(self):
         error=media.safe_error("ERROR: Request to https://player.vimeo.com/video/1?h=private failed")
         self.assertNotIn("private",error)
