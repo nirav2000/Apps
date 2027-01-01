@@ -43,6 +43,21 @@ function addLink(parent, url, label) {
   parent.appendChild(a);
 }
 
+// Optional launch URL is carried in the private catalogue summary so older
+// catalogue Workers remain compatible. Never embed private hostnames here.
+function privateLaunch(app) {
+  const summary = app.summary;
+  if (app.status !== 'private' || typeof summary !== 'string') return { summary, url: null };
+  const match = summary.match(/^([\s\S]+)\nLaunch: (https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/)$/);
+  if (!match) return { summary, url: null };
+  try {
+    const url = new URL(match[2]);
+    if (url.protocol !== 'https:' || url.username || url.password ||
+        url.port || url.pathname !== '/' || url.search || url.hash) return { summary, url: null };
+    return { summary: match[1].trim(), url: url.href };
+  } catch { return { summary, url: null }; }
+}
+
 function renderApps(apps) {
   E.cards.replaceChildren();
   if (!apps.length) {
@@ -63,10 +78,12 @@ function renderApps(apps) {
     const title = document.createElement('h3');
     title.textContent = app.title;
     const summary = document.createElement('p');
-    summary.textContent = app.summary;
+    const launch = privateLaunch(app);
+    summary.textContent = launch.summary;
     const links = document.createElement('div');
     links.className = 'biz-card-links';
     if (app.status === 'published' && app.liveUrl) addLink(links, app.liveUrl, 'Open live app');
+    else if (launch.url) addLink(links, launch.url, 'Open live app');
     addLink(links, app.sourceUrl, 'View private source');
     card.append(status, title, summary, links);
     E.cards.appendChild(card);
